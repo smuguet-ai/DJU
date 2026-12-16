@@ -701,6 +701,38 @@
     const MAX_POLLING_ATTEMPTS = 25;
     const POLLING_INTERVAL_MS = 3000;
 
+    // Cache mémoire + persistance différée pour éviter toute latence lors des changements de station
+    let profilesCache = null;
+    let persistTimer = null;
+
+    function schedulePersistState() {
+      if (persistTimer) return;
+      const runPersist = () => {
+        persistTimer = null;
+        try {
+          const prefs = {
+            deptCode: state.deptCode,
+            stationId: state.stationId,
+            baseTemp: state.baseTemp,
+            dateStart: state.dateStart,
+            dateEnd: state.dateEnd,
+            orderId: els.orderIdInput ? els.orderIdInput.value.trim() : '',
+          };
+          localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
+          if (profilesCache) {
+            localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profilesCache));
+          }
+        } catch (_) {}
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          persistTimer = setTimeout(runPersist, 0);
+        });
+      } else {
+        persistTimer = setTimeout(runPersist, 0);
+      }
+    }
+
     // Références DOM
     const els = {
       userProfileIdInput: document.getElementById('userProfileIdInput'),
@@ -795,44 +827,47 @@
     }
 
     /**
-     * Lit tous les profils utilisateurs enregistrés dans localStorage
+     * Lit tous les profils utilisateurs (depuis le cache mémoire ou localStorage)
      */
     function readUserProfiles() {
+      if (profilesCache !== null) {
+        return profilesCache;
+      }
       try {
         const raw = localStorage.getItem(STORAGE_KEYS.profiles);
-        if (!raw) return {};
+        if (!raw) {
+          profilesCache = {};
+          return profilesCache;
+        }
         const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : {};
+        profilesCache = parsed && typeof parsed === 'object' ? parsed : {};
+        return profilesCache;
       } catch (_) {
-        return {};
+        profilesCache = {};
+        return profilesCache;
       }
     }
 
     /**
-     * Écrit tous les profils utilisateurs dans localStorage
+     * Met à jour le cache mémoire des profils et planifie la persistance asynchrone
      */
-    function writeUserProfiles(profiles) {
-      try {
-        localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profiles || {}));
-      } catch (_) {}
+    function writeUserProfiles(profiles, options = {}) {
+      const { immediate = false } = options;
+      profilesCache = profiles || {};
+      if (immediate) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profilesCache));
+        } catch (_) {}
+      } else {
+        schedulePersistState();
+      }
     }
 
     /**
-     * Sauvegarde les préférences générales de simulation dans localStorage
+     * Sauvegarde les préférences générales de simulation (persistance différée pour réactivité instantanée)
      */
-    function savePreferences() {
-      try {
-        const prefs = {
-          deptCode: state.deptCode,
-          stationId: state.stationId,
-          baseTemp: state.baseTemp,
-          dateStart: state.dateStart,
-          dateEnd: state.dateEnd,
-          orderId: els.orderIdInput ? els.orderIdInput.value.trim() : '',
-        };
-        localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
-      } catch (_) {}
-
+    function savePreferences(options = {}) {
+      const { immediate = false } = options;
       const activeId = normalizeUserId(els.userProfileIdInput ? els.userProfileIdInput.value : '');
       if (activeId) {
         const profiles = readUserProfiles();
@@ -845,8 +880,26 @@
             dateEnd: state.dateEnd,
           };
           profiles[activeId].updatedAt = Date.now();
-          writeUserProfiles(profiles);
+          profilesCache = profiles;
         }
+      }
+      if (immediate) {
+        try {
+          const prefs = {
+            deptCode: state.deptCode,
+            stationId: state.stationId,
+            baseTemp: state.baseTemp,
+            dateStart: state.dateStart,
+            dateEnd: state.dateEnd,
+            orderId: els.orderIdInput ? els.orderIdInput.value.trim() : '',
+          };
+          localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
+          if (profilesCache) {
+            localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profilesCache));
+          }
+        } catch (_) {}
+      } else {
+        schedulePersistState();
       }
     }
 
@@ -946,7 +999,7 @@
             dateEnd: state.dateEnd,
           },
         };
-        writeUserProfiles(profiles);
+        writeUserProfiles(profiles, { immediate: notify });
         refreshUserProfileSelect(userKey);
         updateApiKeyStatusUi('', null);
         return null;
@@ -979,7 +1032,7 @@
         },
       };
 
-      writeUserProfiles(profiles);
+      writeUserProfiles(profiles, { immediate: notify });
       refreshUserProfileSelect(userKey);
 
       const meta = {
@@ -1073,6 +1126,7 @@
             sourceLabel: `Profil ${prof.label || trimmed}`,
             autoFetchApi: false,
             forceSampleRefresh: true,
+            silentBanner: true,
           });
         } else {
           recalculateAll();
@@ -1110,7 +1164,7 @@
       }
 
       delete profiles[userKey];
-      writeUserProfiles(profiles);
+      writeUserProfiles(profiles, { immediate: true });
       els.userProfileIdInput.value = '';
       els.apiKeyInput.value = '';
       try {
@@ -1592,11 +1646,6 @@
       const tnValues = state.computedRows.map((r) => Number(r.tn.toFixed(1)));
       const txValues = state.computedRows.map((r) => Number(r.tx.toFixed(1)));
 
-      if (state.chartInstance) {
-        state.chartInstance.destroy();
-        state.chartInstance = null;
-      }
-
       const isDjuMode = state.chartMode === 'dju';
       els.chartSubtitle.textContent = isDjuMode
         ? `DJU journaliers (barres) et cumul progressif (courbe) — Base ${formatFr(state.baseTemp, 1)} °C`
@@ -1655,6 +1704,20 @@
             },
           ];
 
+      // Mise à jour directe de l'instance Chart.js existante si le mode correspond (évite la destruction coûteuse)
+      if (state.chartInstance && state.chartInstance._djuMode === isDjuMode) {
+        state.chartInstance.data.labels = labels;
+        state.chartInstance.data.datasets[0].data = isDjuMode ? djuValues : txValues;
+        state.chartInstance.data.datasets[1].data = isDjuMode ? cumValues : tnValues;
+        state.chartInstance.update('none');
+        return;
+      }
+
+      if (state.chartInstance) {
+        state.chartInstance.destroy();
+        state.chartInstance = null;
+      }
+
       const scales = isDjuMode
         ? {
             x: {
@@ -1697,6 +1760,7 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          animation: false,
           interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: {
@@ -1707,6 +1771,7 @@
           scales,
         },
       });
+      state.chartInstance._djuMode = isDjuMode;
     }
 
     /**
@@ -1784,12 +1849,16 @@
 
     /**
      * Synchronise la sélection de station entre la liste déroulante et le champ id-station,
-     * met à jour automatiquement les données/DJU de la station sélectionnée, et déclenche
-     * la commande API DPClim uniquement si une clé API valide est configurée et que `autoFetchApi` est vrai.
+     * met à jour immédiatement les données/DJU de manière synchrone, puis persiste
+     * et déclenche la commande API DPClim uniquement si demandé explicitement.
      */
     function applyStationId(newStationId, options = {}) {
-      const { sourceLabel = '', autoFetchApi = false, forceSampleRefresh = true } =
-        typeof options === 'string' ? { sourceLabel: options } : options;
+      const {
+        sourceLabel = '',
+        autoFetchApi = false,
+        forceSampleRefresh = true,
+        silentBanner = false,
+      } = typeof options === 'string' ? { sourceLabel: options } : options;
 
       const cleanId = String(newStationId || '').trim();
       if (!cleanId) return;
@@ -1798,9 +1867,11 @@
       state.stationId = cleanId;
       els.stationId.value = cleanId;
 
-      const matchingOption = Array.from(els.stationSelect.options).find((opt) => opt.value === cleanId);
-      if (matchingOption) {
-        els.stationSelect.value = cleanId;
+      if (els.stationSelect.value !== cleanId) {
+        const matchingOption = Array.from(els.stationSelect.options).find((opt) => opt.value === cleanId);
+        if (matchingOption) {
+          els.stationSelect.value = cleanId;
+        }
       }
 
       const foundMeta = state.stationsCatalog.find((st) => String(st.id) === cleanId);
@@ -1812,29 +1883,33 @@
         els.stationMetaInfo.innerHTML = `Station sélectionnée : <strong>${escapeHtml(cleanId)}</strong>${sourceLabel ? ` (${escapeHtml(sourceLabel)})` : ''}`;
       }
 
-      savePreferences();
-
       const isDemoSource = !state.dataSourceLabel || state.dataSourceLabel.startsWith('Exemple');
       if (forceSampleRefresh && (isDemoSource || state.rawRecords.length === 0)) {
         state.rawRecords = generateRiorgesSampleData(cleanId);
         state.dataSourceLabel = `Exemple station ${cleanId}`;
       }
 
+      // 1. Calcul et rendu immédiats (zéro délai)
       recalculateAll();
 
-      const apiKey = els.apiKeyInput.value.trim();
-      const meta = readApiKeyMeta();
-      const isKeyExpired = meta && typeof meta.expiresAt === 'number' && meta.expiresAt <= Date.now();
+      // 2. Sauvegarde différée hors du chemin critique d'affichage
+      savePreferences();
 
-      if (autoFetchApi && apiKey && !isKeyExpired && previousStation !== cleanId) {
-        orderDailyExport({ silentError: true });
-      } else if (previousStation !== cleanId) {
+      // 3. Appel réseau optionnel uniquement si explicitement demandé
+      if (autoFetchApi && previousStation !== cleanId) {
+        const apiKey = els.apiKeyInput.value.trim();
+        const meta = readApiKeyMeta();
+        const isKeyExpired = meta && typeof meta.expiresAt === 'number' && meta.expiresAt <= Date.now();
+        if (apiKey && !isKeyExpired) {
+          setTimeout(() => orderDailyExport({ silentError: true }), 0);
+        }
+      } else if (!silentBanner && previousStation !== cleanId) {
         showBanner(
           'info',
           `Station mise à jour : ${escapeHtml(cleanId)}`,
           foundMeta
-            ? `DJU recalculés pour <strong>${escapeHtml(foundMeta.label)}</strong>. Cliquez sur <strong>1. Commander &amp; récupérer auto</strong> pour interroger l'API DPClim sur cette station.`
-            : `DJU recalculés pour la station <strong class="font-mono">${escapeHtml(cleanId)}</strong>. Cliquez sur <strong>1. Commander &amp; récupérer auto</strong> pour télécharger les relevés officiels.`
+            ? `DJU mis à jour pour <strong>${escapeHtml(foundMeta.label)}</strong>. Cliquez sur <strong>1. Commander &amp; récupérer auto</strong> pour interroger l'API DPClim sur cette station.`
+            : `DJU mis à jour pour la station <strong class="font-mono">${escapeHtml(cleanId)}</strong>. Cliquez sur <strong>1. Commander &amp; récupérer auto</strong> pour télécharger les relevés officiels.`
         );
       }
     }
@@ -1920,7 +1995,7 @@
             ? state.stationId
             : normalized[0].id;
 
-        applyStationId(targetId, { sourceLabel: `Département ${dept}`, autoFetchApi: false, forceSampleRefresh: true });
+        applyStationId(targetId, { sourceLabel: `Département ${dept}`, autoFetchApi: false, forceSampleRefresh: true, silentBanner: true });
         showBanner(
           'success',
           `${normalized.length} stations chargées (département ${escapeHtml(dept)})`,
@@ -2237,7 +2312,7 @@
             return;
           }
           saveApiKeyWithValidity(keyVal, { renewOnly: false, notify: true, userIdOverride: userId });
-          savePreferences();
+          savePreferences({ immediate: true });
         });
       }
 
@@ -2245,7 +2320,7 @@
         els.btnDeleteUserProfile.addEventListener('click', deleteCurrentUserProfile);
       }
 
-      // Département & sélection station
+      // Département & sélection station (mise à jour synchrone instantanée)
       els.deptCodeInput.addEventListener('change', (e) => {
         state.deptCode = e.target.value.trim();
         savePreferences();
@@ -2253,11 +2328,11 @@
       els.btnLoadStations.addEventListener('click', loadStationsForDepartment);
 
       els.stationSelect.addEventListener('change', (e) => {
-        applyStationId(e.target.value, { sourceLabel: 'Liste API', autoFetchApi: true, forceSampleRefresh: true });
+        applyStationId(e.target.value, { sourceLabel: 'Liste API', autoFetchApi: false, forceSampleRefresh: true });
       });
 
       els.stationId.addEventListener('change', (e) => {
-        applyStationId(e.target.value, { sourceLabel: 'Saisie manuelle', autoFetchApi: true, forceSampleRefresh: true });
+        applyStationId(e.target.value, { sourceLabel: 'Saisie manuelle', autoFetchApi: false, forceSampleRefresh: true });
       });
 
       els.stationId.addEventListener('input', (e) => {
@@ -2271,7 +2346,7 @@
         const manualId = els.stationId.value.trim() || els.stationSelect.value;
         applyStationId(manualId, { sourceLabel: 'Synchronisation manuelle', autoFetchApi: false, forceSampleRefresh: true });
         if (els.apiKeyInput.value.trim()) {
-          orderDailyExport({ silentError: false });
+          setTimeout(() => orderDailyExport({ silentError: false }), 0);
         }
       });
 
