@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulateur DJU — Méthode COSTIC (Professionnel de l'énergie)</title>
+  <!-- Police Inter pour une typographie claire et sobre style simulateur public/énergétique -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js via CDN pour les graphiques interactifs -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              600: '#000091', /* Bleu France sobre inspiré des simulateurs publics */
+              700: '#1212ff',
+              800: '#1b1b6e',
+              900: '#16164f',
+            },
+            emeraldSim: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f6f7f9;
+      color: #161616;
+    }
+    /* Barre de défilement discrète pour le tableau */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-brand-100 selection:text-brand-900">
+
+  <!-- Bandeau supérieur sobre inspiré des simulateurs énergétiques français -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <!-- Marque / emblème sobre -->
+        <div class="flex flex-col border-l-4 border-brand-600 pl-3">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-brand-600">
+            Transition &amp; Performance Énergétique
+          </span>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">
+            Simulateur DJU — Méthode COSTIC
+          </h1>
+        </div>
+        <span class="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emeraldSim-50 text-emeraldSim-700 border border-emeraldSim-100">
+          Professionnel de l'énergie
+        </span>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <button
+          type="button"
+          id="btnLoadSample"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-emeraldSim-600 hover:bg-emeraldSim-700 text-white shadow-sm transition cursor-pointer"
+        >
+          <span>Charger un exemple Riorges</span>
+        </button>
+        <button
+          type="button"
+          id="btnExportCsv"
+          disabled
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 border border-slate-300 transition cursor-pointer"
+        >
+          <span>Exporter CSV</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenu principal -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Zone de notification / alerte dynamique (remplace alert()) -->
+    <div id="statusBanner" class="hidden rounded-xl border p-4 text-sm transition-all" role="alert">
+      <div class="flex items-start justify-between gap-3">
+        <div id="statusBannerContent" class="space-y-1"></div>
+        <button
+          type="button"
+          id="btnCloseBanner"
+          aria-label="Fermer le message"
+          class="text-xs font-semibold px-2 py-1 rounded hover:bg-black/5 text-slate-600 cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
+
+    <!-- Bloc API Météo-France & Profil utilisateur placé tout en haut -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Connexion API Météo-France DPClim &amp; Profil utilisateur</h2>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Sauvegarde de la clé API par identifiant ou e-mail avec validité de 6 mois (180 jours / 15 552 000 s)
+          </p>
+        </div>
+        <span id="apiKeyExpiryBadge" class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-700 self-start sm:self-auto">
+          Non enregistrée
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+        <!-- Profil existant -->
+        <div class="lg:col-span-4">
+          <label for="userProfileSelect" class="block text-xs font-semibold text-slate-700 mb-1">
+            Profil enregistré
+          </label>
+          <select
+            id="userProfileSelect"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+          >
+            <option value="">Aucun profil enregistré</option>
+          </select>
+        </div>
+
+        <!-- Identifiant ou e-mail utilisateur -->
+        <div class="lg:col-span-4">
+          <label for="userProfileIdInput" class="block text-xs font-semibold text-slate-700 mb-1">
+            Identifiant ou adresse e-mail
+          </label>
+          <input
+            type="text"
+            id="userProfileIdInput"
+            placeholder="ex. prenom.nom@exemple.fr"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+          />
+        </div>
+
+        <!-- Actions profil -->
+        <div class="lg:col-span-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="btnSaveUserProfile"
+            class="flex-1 inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition cursor-pointer"
+          >
+            Enregistrer profil &amp; clé
+          </button>
+          <button
+            type="button"
+            id="btnDeleteUserProfile"
+            class="inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer"
+          >
+            Supprimer
+          </button>
+        </div>
+      </div>
+
+      <!-- Champ clé API + Afficher/Masquer + Renouveler + Effacer -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+        <div class="lg:col-span-7 relative">
+          <label for="apiKeyInput" class="block text-xs font-semibold text-slate-700 mb-1">
+            Clé API (<code class="font-mono">apikey</code> Météo-France DPClim)
+          </label>
+          <div class="relative flex items-center">
+            <input
+              type="password"
+              id="apiKeyInput"
+              autocomplete="off"
+              placeholder="Collez votre token Météo-France ici..."
+              class="w-full rounded-xl border border-slate-300 bg-white pr-11 pl-3 py-2 text-xs sm:text-sm font-mono text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+            />
+            <button
+              type="button"
+              id="btnToggleApiKey"
+              aria-label="Afficher ou masquer la clé API"
+              aria-pressed="false"
+              title="Afficher la clé API"
+              class="absolute right-2 p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+            >
+              <!-- Icône œil ouvert -->
+              <svg id="eyeOpenIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+              <!-- Icône œil barré -->
+              <svg id="eyeClosedIcon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 flex flex-wrap items-center gap-2 lg:pt-5">
+          <button
+            type="button"
+            id="btnRenewApiKey"
+            class="flex-1 inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emeraldSim-600 hover:bg-emeraldSim-700 text-white shadow-sm transition cursor-pointer"
+          >
+            Mettre à jour / Renouveler (+6 mois)
+          </button>
+          <button
+            type="button"
+            id="btnClearApiKey"
+            class="inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition cursor-pointer"
+          >
+            Effacer clé
+          </button>
+        </div>
+      </div>
+
+      <!-- Métadonnées d'échéance et statut de sauvegarde -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+        <span id="apiKeyStorageStatus" class="text-slate-600 font-medium">
+          Aucune clé enregistrée — renseignez un identifiant/e-mail et une clé (validité 6 mois)
+        </span>
+        <span id="apiKeyDatesMeta" class="text-slate-500">
+          Durée standard : 6 mois (15 552 000 s / 180 jours)
+        </span>
+      </div>
+    </section>
+
+    <!-- Grille principale : Paramètres à gauche, Restitution & Graphiques à droite -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Colonne gauche : Paramètres & Sources de données (5 colonnes sur desktop) -->
+      <section class="lg:col-span-5 space-y-6">
+
+        <!-- Carte 1 : Paramètres de simulation & station -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">1. Paramètres de simulation</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Département, station météo, période et température de base</p>
+            </div>
+            <span class="text-xs font-semibold px-2.5 py-1 rounded-md bg-brand-50 text-brand-600">
+              COSTIC
+            </span>
+          </div>
+
+          <!-- Sélection département + chargement stations API -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+            <div class="flex items-end gap-2">
+              <div class="w-28 shrink-0">
+                <label for="deptCodeInput" class="block text-xs font-semibold text-slate-700 mb-1">
+                  Département
+                </label>
+                <input
+                  type="text"
+                  id="deptCodeInput"
+                  value="42"
+                  maxlength="3"
+                  placeholder="42"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono font-semibold text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+                />
+              </div>
+              <button
+                type="button"
+                id="btnLoadStations"
+                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition cursor-pointer"
+              >
+                <span>Charger les stations (API)</span>
+              </button>
+            </div>
+
+            <div>
+              <label for="stationSelect" class="block text-xs font-semibold text-slate-700 mb-1">
+                Station météorologique disponible
+              </label>
+              <select
+                id="stationSelect"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+              >
+                <option value="42253001" selected>
+                  42253001 — Saint-Léger-sur-Roanne / Riorges AERO (42)
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label for="stationId" class="block text-xs font-medium text-slate-600 mb-1">
+                Identifiant station (<code class="font-mono">id-station</code> manuel ou synchronisé)
+              </label>
+              <div class="flex items-center gap-2">
+                <input
+                  type="text"
+                  id="stationId"
+                  value="42253001"
+                  maxlength="8"
+                  class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-mono text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+                />
+                <button
+                  type="button"
+                  id="btnSyncStation"
+                  class="inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 transition cursor-pointer shrink-0"
+                >
+                  Synchroniser / Calculer
+                </button>
+              </div>
+              <p id="stationMetaInfo" class="text-[11px] text-slate-500 mt-1">
+                Station par défaut : <strong>42253001</strong> — Riorges / Saint-Léger-sur-Roanne (Loire, 42).
+              </p>
+            </div>
+          </div>
+
+          <!-- Température de base (mise en avant car recalcul dynamique immédiat) -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label for="baseTempInput" class="text-sm font-semibold text-slate-900">
+                Température de base (°C)
+              </label>
+              <span id="baseTempBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-brand-600 text-white">
+                18,0 °C
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <input
+                type="number"
+                id="baseTempInput"
+                value="18.0"
+                step="0.5"
+                min="5"
+                max="26"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+              />
+              <input
+                type="range"
+                id="baseTempRange"
+                value="18.0"
+                step="0.5"
+                min="10"
+                max="22"
+                aria-label="Curseur température de base"
+                class="w-full accent-brand-600 cursor-pointer"
+              />
+            </div>
+            <p class="text-xs text-slate-500">
+              Standard chauffage : <strong>18,0 °C</strong> (pas de 0,5 °C). Le calcul se met à jour instantanément.
+            </p>
+          </div>
+
+          <!-- Période de dates -->
+          <div class="space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label for="dateStart" class="block text-sm font-medium text-slate-800 mb-1">
+                  Date de début
+                </label>
+                <input
+                  type="date"
+                  id="dateStart"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+                />
+              </div>
+              <div>
+                <label for="dateEnd" class="block text-sm font-medium text-slate-800 mb-1">
+                  Date de fin (défaut : aujourd'hui)
+                </label>
+                <input
+                  type="date"
+                  id="dateEnd"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+                />
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="periodStatusBadge" class="inline-flex items-center px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-700">
+                Filtrage actif sur [date début ; date fin]
+              </span>
+              <button
+                type="button"
+                id="btnResetEndToday"
+                class="text-brand-600 hover:underline font-medium cursor-pointer"
+              >
+                Définir date de fin à aujourd'hui
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Carte 2 : Commandes asynchrones DPClim -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+          <div class="border-b border-slate-100 pb-3">
+            <h2 class="text-base font-bold text-slate-900">2. Commandes asynchrones DPClim</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Commande quotidienne puis téléchargement automatique du fichier CSV
+            </p>
+          </div>
+
+          <!-- Boutons de flux asynchrone DPClim + polling automatique -->
+          <div class="space-y-2.5">
+            <button
+              type="button"
+              id="btnOrderDaily"
+              class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition cursor-pointer"
+            >
+              <span>1. Commander &amp; récupérer auto (<code>/commande-station/quotidienne</code>)</span>
+            </button>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                id="orderIdInput"
+                placeholder="N° de commande (ex. 2026053305712)"
+                class="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-mono text-slate-900 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+              />
+              <button
+                type="button"
+                id="btnFetchOrderFile"
+                class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-900 text-white transition cursor-pointer shrink-0"
+              >
+                <span>2. Récupérer / Polling</span>
+              </button>
+              <button
+                type="button"
+                id="btnStopPolling"
+                disabled
+                class="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-50 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed text-rose-700 border border-rose-200 transition cursor-pointer shrink-0"
+              >
+                <span>Stop</span>
+              </button>
+            </div>
+            <p id="pollingStatusText" class="text-[11px] text-slate-500">
+              Polling inactif — récupération automatique toutes les 3 s jusqu'à disponibilité du CSV.
+            </p>
+          </div>
+
+          <!-- Note pédagogique CORS / Sécurité -->
+          <div class="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 space-y-1.5">
+            <p class="font-semibold">Bon à savoir sur l'appel direct depuis le navigateur :</p>
+            <p class="leading-relaxed">
+              Selon la configuration CORS de l'API Météo-France et l'environnement d'exécution, un appel direct côté client peut être bloqué par le navigateur ou exposer votre clé <code class="font-mono">apikey</code> dans le trafic réseau. En cas d'indisponibilité ou de blocage CORS, les données locales / CSV restent utilisables sans interruption.
+            </p>
+          </div>
+        </div>
+
+        <!-- Carte 3 : Import CSV manuel ou collage -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+          <div class="border-b border-slate-100 pb-3">
+            <h2 class="text-base font-bold text-slate-900">3. Import CSV Météo-France ou collage</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Séparateur <code class="font-mono">;</code> ou <code class="font-mono">,</code> — colonnes date, <code class="font-mono">TN</code> et <code class="font-mono">TX</code>
+            </p>
+          </div>
+
+          <div>
+            <label for="csvFileInput" class="block text-sm font-medium text-slate-800 mb-1.5">
+              Importer un fichier CSV (.csv / .txt)
+            </label>
+            <input
+              type="file"
+              id="csvFileInput"
+              accept=".csv,.txt,text/csv,text/plain"
+              class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-600 hover:file:bg-brand-100 cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <label for="csvPasteArea" class="block text-sm font-medium text-slate-800 mb-1">
+              Ou coller un extrait CSV
+            </label>
+            <textarea
+              id="csvPasteArea"
+              rows="4"
+              placeholder="DATE;TN;TX&#10;2025-11-01;4.2;13.8&#10;2025-11-02;2.1;11.4"
+              class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white p-3 text-xs font-mono text-slate-800 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 outline-none transition"
+            ></textarea>
+          </div>
+
+          <button
+            type="button"
+            id="btnParsePastedCsv"
+            class="w-full inline-flex items-center justify-center px-4 py-2 rounded-xl text-sm font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition cursor-pointer"
+          >
+            Analyser le CSV collé
+          </button>
+        </div>
+
+      </section>
+
+      <!-- Colonne droite : Résultats, Graphique et Tableau (7 colonnes sur desktop) -->
+      <section class="lg:col-span-7 space-y-6">
+
+        <!-- 4 Cartes synthétiques style simulateur -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cumul DJU période</p>
+            <p id="kpiTotalDju" class="text-2xl sm:text-3xl font-bold text-brand-600 mt-1.5 tabular-nums">0,0</p>
+            <p id="kpiBaseLabel" class="text-xs text-slate-500 mt-1">Base 18,0 °C • COSTIC</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Moyenne DJU / jour</p>
+            <p id="kpiAvgDju" class="text-2xl sm:text-3xl font-bold text-emeraldSim-700 mt-1.5 tabular-nums">0,00</p>
+            <p id="kpiActiveDays" class="text-xs text-slate-500 mt-1">0 jour de chauffe (&gt; 0)</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tn moyenne</p>
+            <p id="kpiAvgTn" class="text-2xl sm:text-3xl font-bold text-sky-700 mt-1.5 tabular-nums">— °C</p>
+            <p id="kpiTotalDaysLabel" class="text-xs text-slate-500 mt-1">sur 0 jour filtré</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tx moyenne</p>
+            <p id="kpiAvgTx" class="text-2xl sm:text-3xl font-bold text-amber-700 mt-1.5 tabular-nums">— °C</p>
+            <p class="text-xs text-slate-500 mt-1">Température maximale</p>
+          </div>
+        </div>
+
+        <!-- Graphique interactif (Chart.js) -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Évolution journalière &amp; cumulée</h2>
+              <p id="chartSubtitle" class="text-xs text-slate-500 mt-0.5">
+                DJU journaliers, cumul progressif et températures Tn / Tx
+              </p>
+            </div>
+
+            <!-- Sélecteur de vue graphique -->
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 self-start sm:self-auto" role="group" aria-label="Mode du graphique">
+              <button
+                type="button"
+                id="tabChartDju"
+                data-chart-mode="dju"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-brand-600 shadow-sm transition cursor-pointer"
+              >
+                DJU &amp; Cumul
+              </button>
+              <button
+                type="button"
+                id="tabChartTemps"
+                data-chart-mode="temps"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer"
+              >
+                Températures Tn / Tx
+              </button>
+            </div>
+          </div>
+
+          <div class="relative h-72 sm:h-80 w-full">
+            <canvas id="djuChart"></canvas>
+          </div>
+
+          <!-- Répartition mensuelle des DJU -->
+          <div class="pt-2 border-t border-slate-100">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2.5">
+              Répartition mensuelle sur la période filtrée
+            </h3>
+            <div id="monthlyBreakdownContainer" class="flex flex-wrap gap-2">
+              <span class="text-xs text-slate-400">Aucune donnée mensuelle</span>
+            </div>
+          </div>
+
+          <!-- Rappel compact de la formule COSTIC -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600">
+            <span class="font-semibold text-slate-800">Méthode COSTIC (professionnel de l'énergie) :</span>
+            si <code class="font-mono">Tn ≥ T_base</code> → <code class="font-mono">0</code> ;
+            si <code class="font-mono">Tx ≤ T_base</code> → <code class="font-mono">T_base - (Tn + Tx) / 2</code> ;
+            sinon (<code class="font-mono">Tn &lt; T_base &lt; Tx</code>) → <code class="font-mono">(T_base - Tn) × [0,08 + 0,42 × (T_base - Tn) / (Tx - Tn)]</code>.
+          </div>
+        </div>
+
+        <!-- Tableau détaillé jour par jour -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Détail journalier</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Valeurs Tn, Tx, régime COSTIC appliqué et DJU calculé pour chaque journée
+              </p>
+            </div>
+            <span id="tableRowCount" class="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full self-start sm:self-auto">
+              0 ligne
+            </span>
+          </div>
+
+          <div class="overflow-x-auto max-h-[420px] custom-scrollbar">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+              <thead class="bg-slate-50 sticky top-0 z-10">
+                <tr>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Date
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Tn (°C)
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Tx (°C)
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Régime COSTIC
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    DJU
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="djuTableBody" class="divide-y divide-slate-100 bg-white">
+                <tr>
+                  <td colspan="5" class="px-4 py-10 text-center text-sm text-slate-500">
+                    Aucune donnée chargée. Cliquez sur <strong>« Charger un exemple Riorges »</strong> ou importez un CSV.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 mt-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <span>Simulateur DJU — Formule COSTIC (« professionnel de l'énergie »)</span>
+      <span>Station par défaut : 42253001 (Saint-Léger-sur-Roanne — Riorges AERO)</span>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * Retourne la date locale du jour au format YYYY-MM-DD
+     */
+    function getLocalTodayIso() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    /**
+     * Retourne une date décalée de `deltaDays` jours en heure locale au format YYYY-MM-DD
+     */
+    function getOffsetLocalDateIso(deltaDays) {
+      const d = new Date();
+      d.setDate(d.getDate() + deltaDays);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    /**
+     * État global de l'application
+     */
+    const state = {
+      rawRecords: [],         // Tous les relevés chargés { date: 'YYYY-MM-DD', tn: number, tx: number }
+      filteredRecords: [],    // Relevés filtrés strictement sur [dateStart, dateEnd]
+      computedRows: [],       // Résultats enrichis avec régime COSTIC, dju et cumDju
+      baseTemp: 18.0,         // Température de base (°C)
+      dateStart: getOffsetLocalDateIso(-45),
+      dateEnd: getLocalTodayIso(),
+      deptCode: '42',
+      stationId: '42253001',
+      stationsCatalog: [],    // Liste des stations renvoyées par l'API pour le département
+      chartMode: 'dju',       // 'dju' ou 'temps'
+      chartInstance: null,    // Instance Chart.js
+      pollingTimer: null,     // Identifiant setInterval pour le polling DPClim
+      pollingAttempts: 0,     // Compteur de tentatives de polling
+      pollingActive: false,   // Indique si un polling est en cours
+      dataSourceLabel: 'Exemple Riorges (42253001)',
+    };
+
+    const DPCLIM_BASE_URL = 'https://public-api.meteofrance.fr/public/DPClim/v1';
+    const API_KEY_VALIDITY_SECONDS = 15552000; // 180 jours = 6 mois
+    const API_KEY_VALIDITY_MS = API_KEY_VALIDITY_SECONDS * 1000;
+    const STORAGE_KEYS = {
+      profiles: 'meteofrance_dpclim_user_profiles_v1',
+      activeUser: 'meteofrance_dpclim_active_user_v1',
+      prefs: 'meteofrance_dju_prefs_v1',
+    };
+    const MAX_POLLING_ATTEMPTS = 25;
+    const POLLING_INTERVAL_MS = 3000;
+
+    // Références DOM
+    const els = {
+      userProfileIdInput: document.getElementById('userProfileIdInput'),
+      userProfileSelect: document.getElementById('userProfileSelect'),
+      btnSaveUserProfile: document.getElementById('btnSaveUserProfile'),
+      btnDeleteUserProfile: document.getElementById('btnDeleteUserProfile'),
+      deptCodeInput: document.getElementById('deptCodeInput'),
+      btnLoadStations: document.getElementById('btnLoadStations'),
+      stationSelect: document.getElementById('stationSelect'),
+      stationId: document.getElementById('stationId'),
+      btnSyncStation: document.getElementById('btnSyncStation'),
+      stationMetaInfo: document.getElementById('stationMetaInfo'),
+      baseTempInput: document.getElementById('baseTempInput'),
+      baseTempRange: document.getElementById('baseTempRange'),
+      baseTempBadge: document.getElementById('baseTempBadge'),
+      dateStart: document.getElementById('dateStart'),
+      dateEnd: document.getElementById('dateEnd'),
+      btnResetEndToday: document.getElementById('btnResetEndToday'),
+      periodStatusBadge: document.getElementById('periodStatusBadge'),
+      apiKeyInput: document.getElementById('apiKeyInput'),
+      btnToggleApiKey: document.getElementById('btnToggleApiKey'),
+      eyeOpenIcon: document.getElementById('eyeOpenIcon'),
+      eyeClosedIcon: document.getElementById('eyeClosedIcon'),
+      btnClearApiKey: document.getElementById('btnClearApiKey'),
+      btnRenewApiKey: document.getElementById('btnRenewApiKey'),
+      apiKeyStorageStatus: document.getElementById('apiKeyStorageStatus'),
+      apiKeyExpiryBadge: document.getElementById('apiKeyExpiryBadge'),
+      apiKeyDatesMeta: document.getElementById('apiKeyDatesMeta'),
+      btnOrderDaily: document.getElementById('btnOrderDaily'),
+      orderIdInput: document.getElementById('orderIdInput'),
+      btnFetchOrderFile: document.getElementById('btnFetchOrderFile'),
+      btnStopPolling: document.getElementById('btnStopPolling'),
+      pollingStatusText: document.getElementById('pollingStatusText'),
+      csvFileInput: document.getElementById('csvFileInput'),
+      csvPasteArea: document.getElementById('csvPasteArea'),
+      btnParsePastedCsv: document.getElementById('btnParsePastedCsv'),
+      btnLoadSample: document.getElementById('btnLoadSample'),
+      btnExportCsv: document.getElementById('btnExportCsv'),
+      statusBanner: document.getElementById('statusBanner'),
+      statusBannerContent: document.getElementById('statusBannerContent'),
+      btnCloseBanner: document.getElementById('btnCloseBanner'),
+      kpiTotalDju: document.getElementById('kpiTotalDju'),
+      kpiBaseLabel: document.getElementById('kpiBaseLabel'),
+      kpiAvgDju: document.getElementById('kpiAvgDju'),
+      kpiActiveDays: document.getElementById('kpiActiveDays'),
+      kpiTotalDaysLabel: document.getElementById('kpiTotalDaysLabel'),
+      kpiAvgTn: document.getElementById('kpiAvgTn'),
+      kpiAvgTx: document.getElementById('kpiAvgTx'),
+      monthlyBreakdownContainer: document.getElementById('monthlyBreakdownContainer'),
+      chartSubtitle: document.getElementById('chartSubtitle'),
+      tabChartDju: document.getElementById('tabChartDju'),
+      tabChartTemps: document.getElementById('tabChartTemps'),
+      djuTableBody: document.getElementById('djuTableBody'),
+      tableRowCount: document.getElementById('tableRowCount'),
+    };
+
+    /**
+     * Formate un nombre avec virgule décimale française
+     */
+    function formatFr(value, decimals = 1) {
+      if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+      return Number(value).toFixed(decimals).replace('.', ',');
+    }
+
+    /**
+     * Formate une date ISO YYYY-MM-DD en JJ/MM/AAAA
+     */
+    function formatDateFr(isoDate) {
+      if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    /**
+     * Formate un timestamp (ms) en date courte lisible en français (ex. 16/06/2027)
+     */
+    function formatShortDateFr(ts) {
+      if (!ts || Number.isNaN(Number(ts))) return '—';
+      const d = new Date(Number(ts));
+      return d.toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    }
+
+    /**
+     * Normalise un identifiant ou une adresse e-mail utilisateur
+     */
+    function normalizeUserId(raw) {
+      return String(raw || '').trim().toLowerCase();
+    }
+
+    /**
+     * Lit tous les profils utilisateurs enregistrés dans localStorage
+     */
+    function readUserProfiles() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.profiles);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    /**
+     * Écrit tous les profils utilisateurs dans localStorage
+     */
+    function writeUserProfiles(profiles) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profiles || {}));
+      } catch (_) {}
+    }
+
+    /**
+     * Sauvegarde les préférences générales de simulation dans localStorage
+     */
+    function savePreferences() {
+      try {
+        const prefs = {
+          deptCode: state.deptCode,
+          stationId: state.stationId,
+          baseTemp: state.baseTemp,
+          dateStart: state.dateStart,
+          dateEnd: state.dateEnd,
+          orderId: els.orderIdInput ? els.orderIdInput.value.trim() : '',
+        };
+        localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
+      } catch (_) {}
+
+      const activeId = normalizeUserId(els.userProfileIdInput ? els.userProfileIdInput.value : '');
+      if (activeId) {
+        const profiles = readUserProfiles();
+        if (profiles[activeId]) {
+          profiles[activeId].prefs = {
+            deptCode: state.deptCode,
+            stationId: state.stationId,
+            baseTemp: state.baseTemp,
+            dateStart: state.dateStart,
+            dateEnd: state.dateEnd,
+          };
+          profiles[activeId].updatedAt = Date.now();
+          writeUserProfiles(profiles);
+        }
+      }
+    }
+
+    /**
+     * Met à jour la liste déroulante des profils utilisateurs enregistrés
+     */
+    function refreshUserProfileSelect(selectedId = '') {
+      if (!els.userProfileSelect) return;
+      const profiles = readUserProfiles();
+      const ids = Object.keys(profiles).sort((a, b) => a.localeCompare(b, 'fr'));
+      const currentTarget = normalizeUserId(selectedId || (els.userProfileIdInput ? els.userProfileIdInput.value : ''));
+
+      if (ids.length === 0) {
+        els.userProfileSelect.innerHTML = '<option value="">Aucun profil enregistré</option>';
+        return;
+      }
+
+      els.userProfileSelect.innerHTML = [
+        '<option value="">— Sélectionner un utilisateur ou e-mail —</option>',
+        ...ids.map((id) => {
+          const prof = profiles[id];
+          const displayLabel = prof.label || id;
+          const hasKey = Boolean(prof.apiKey);
+          return `<option value="${escapeHtml(id)}">${escapeHtml(displayLabel)}${hasKey ? ' (clé enregistrée)' : ''}</option>`;
+        }),
+      ].join('');
+
+      if (currentTarget && profiles[currentTarget]) {
+        els.userProfileSelect.value = currentTarget;
+      }
+    }
+
+    /**
+     * Récupère les métadonnées d'échéance de la clé API pour l'utilisateur courant
+     */
+    function readApiKeyMeta(userId = '') {
+      const targetId = normalizeUserId(userId || (els.userProfileIdInput ? els.userProfileIdInput.value : ''));
+      if (!targetId) return null;
+      const profiles = readUserProfiles();
+      const prof = profiles[targetId];
+      if (!prof || typeof prof.createdAt !== 'number' || typeof prof.expiresAt !== 'number') {
+        return null;
+      }
+      return {
+        createdAt: prof.createdAt,
+        expiresAt: prof.expiresAt,
+        validitySeconds: prof.validitySeconds || API_KEY_VALIDITY_SECONDS,
+        renewedAt: prof.renewedAt || null,
+      };
+    }
+
+    /**
+     * Enregistre ou renouvelle la clé API associée à l'utilisateur (identifiant ou e-mail)
+     * avec une validité de 6 mois (180 jours / 15 552 000 s).
+     */
+    function saveApiKeyWithValidity(keyValue, options = {}) {
+      const { renewOnly = false, notify = false, userIdOverride = '' } = options;
+      const rawUserInput = String(userIdOverride || els.userProfileIdInput.value || '').trim();
+      const userKey = normalizeUserId(rawUserInput);
+      const cleanKey = String(keyValue || '').trim();
+
+      if (!userKey) {
+        if (notify) {
+          showBanner(
+            'warning',
+            'Identifiant ou e-mail requis',
+            'Indiquez un <strong>identifiant ou une adresse e-mail</strong> pour associer et sauvegarder la clé API à votre profil.'
+          );
+          els.userProfileIdInput.focus();
+        }
+        updateApiKeyStatusUi(cleanKey, null);
+        return null;
+      }
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.activeUser, userKey);
+      } catch (_) {}
+
+      const profiles = readUserProfiles();
+      const existingProf = profiles[userKey] || {};
+      const now = Date.now();
+
+      if (!cleanKey) {
+        profiles[userKey] = {
+          ...existingProf,
+          id: userKey,
+          label: rawUserInput,
+          apiKey: '',
+          createdAt: null,
+          expiresAt: null,
+          updatedAt: now,
+          prefs: {
+            deptCode: state.deptCode,
+            stationId: state.stationId,
+            baseTemp: state.baseTemp,
+            dateStart: state.dateStart,
+            dateEnd: state.dateEnd,
+          },
+        };
+        writeUserProfiles(profiles);
+        refreshUserProfileSelect(userKey);
+        updateApiKeyStatusUi('', null);
+        return null;
+      }
+
+      let createdAt = now;
+      let expiresAt = now + API_KEY_VALIDITY_MS;
+
+      if (!renewOnly && existingProf.apiKey === cleanKey && typeof existingProf.expiresAt === 'number') {
+        createdAt = existingProf.createdAt || now;
+        expiresAt = existingProf.expiresAt;
+      }
+
+      profiles[userKey] = {
+        ...existingProf,
+        id: userKey,
+        label: rawUserInput,
+        apiKey: cleanKey,
+        createdAt,
+        expiresAt,
+        validitySeconds: API_KEY_VALIDITY_SECONDS,
+        renewedAt: renewOnly ? now : (existingProf.renewedAt || null),
+        updatedAt: now,
+        prefs: {
+          deptCode: state.deptCode,
+          stationId: state.stationId,
+          baseTemp: state.baseTemp,
+          dateStart: state.dateStart,
+          dateEnd: state.dateEnd,
+        },
+      };
+
+      writeUserProfiles(profiles);
+      refreshUserProfileSelect(userKey);
+
+      const meta = {
+        createdAt,
+        expiresAt,
+        validitySeconds: API_KEY_VALIDITY_SECONDS,
+        renewedAt: profiles[userKey].renewedAt,
+      };
+      updateApiKeyStatusUi(cleanKey, meta);
+
+      if (notify) {
+        showBanner(
+          'success',
+          renewOnly
+            ? `Clé API renouvelée pour ${escapeHtml(rawUserInput)} (+6 mois)`
+            : `Clé API enregistrée pour ${escapeHtml(rawUserInput)} (validité 6 mois)`,
+          `Échéance fixée au <strong>${formatShortDateFr(meta.expiresAt)}</strong> (+180 jours / 15 552 000 s).`
+        );
+      }
+
+      return meta;
+    }
+
+    /**
+     * Charge le profil d'un utilisateur (identifiant ou e-mail) et remplit automatiquement
+     * sa clé API, son échéance et ses préférences associées.
+     */
+    function loadUserProfile(rawUserInput, options = {}) {
+      const { applyPrefs = true, silent = false } = options;
+      const trimmed = String(rawUserInput || '').trim();
+      const userKey = normalizeUserId(trimmed);
+
+      if (!userKey) {
+        els.apiKeyInput.value = '';
+        updateApiKeyStatusUi('', null);
+        return false;
+      }
+
+      const profiles = readUserProfiles();
+      const prof = profiles[userKey];
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.activeUser, userKey);
+      } catch (_) {}
+
+      if (!prof) {
+        updateApiKeyStatusUi('', null);
+        if (!silent) {
+          showBanner(
+            'info',
+            `Nouveau profil : ${escapeHtml(trimmed)}`,
+            'Saisissez votre clé API puis cliquez sur <strong>Enregistrer profil &amp; clé</strong> (ou modifiez la clé) pour la conserver 6 mois.'
+          );
+        }
+        return false;
+      }
+
+      els.userProfileIdInput.value = prof.label || trimmed;
+      els.apiKeyInput.value = prof.apiKey || '';
+      refreshUserProfileSelect(userKey);
+
+      const meta = prof.apiKey && typeof prof.expiresAt === 'number'
+        ? {
+            createdAt: prof.createdAt || Date.now(),
+            expiresAt: prof.expiresAt,
+            validitySeconds: prof.validitySeconds || API_KEY_VALIDITY_SECONDS,
+            renewedAt: prof.renewedAt || null,
+          }
+        : null;
+
+      updateApiKeyStatusUi(prof.apiKey || '', meta);
+
+      if (applyPrefs && prof.prefs) {
+        if (prof.prefs.deptCode) {
+          state.deptCode = String(prof.prefs.deptCode);
+          els.deptCodeInput.value = state.deptCode;
+        }
+        if (typeof prof.prefs.baseTemp === 'number' && !Number.isNaN(prof.prefs.baseTemp)) {
+          handleBaseTempChange(prof.prefs.baseTemp, { skipRecalc: true });
+        }
+        if (prof.prefs.dateStart) {
+          state.dateStart = prof.prefs.dateStart;
+          els.dateStart.value = state.dateStart;
+        }
+        if (prof.prefs.dateEnd) {
+          state.dateEnd = prof.prefs.dateEnd;
+          els.dateEnd.value = state.dateEnd;
+        }
+        if (prof.prefs.stationId) {
+          applyStationId(prof.prefs.stationId, {
+            sourceLabel: `Profil ${prof.label || trimmed}`,
+            autoFetchApi: false,
+            forceSampleRefresh: true,
+          });
+        } else {
+          recalculateAll();
+        }
+      }
+
+      if (!silent) {
+        showBanner(
+          'success',
+          `Profil chargé : ${escapeHtml(prof.label || trimmed)}`,
+          prof.apiKey
+            ? `Clé API restaurée automatiquement (expiration le <strong>${formatShortDateFr(prof.expiresAt)}</strong>).`
+            : 'Profil chargé sans clé API enregistrée.'
+        );
+      }
+
+      return true;
+    }
+
+    /**
+     * Supprime le profil utilisateur sélectionné
+     */
+    function deleteCurrentUserProfile() {
+      const rawInput = els.userProfileIdInput.value.trim() || els.userProfileSelect.value.trim();
+      const userKey = normalizeUserId(rawInput);
+      if (!userKey) {
+        showBanner('warning', 'Aucun profil sélectionné', 'Choisissez ou saisissez un identifiant / e-mail à supprimer.');
+        return;
+      }
+
+      const profiles = readUserProfiles();
+      if (!profiles[userKey]) {
+        showBanner('info', 'Profil introuvable', `Aucun profil enregistré sous l'identifiant « ${escapeHtml(rawInput)} ».`);
+        return;
+      }
+
+      delete profiles[userKey];
+      writeUserProfiles(profiles);
+      els.userProfileIdInput.value = '';
+      els.apiKeyInput.value = '';
+      try {
+        localStorage.removeItem(STORAGE_KEYS.activeUser);
+      } catch (_) {}
+
+      refreshUserProfileSelect('');
+      updateApiKeyStatusUi('', null);
+      showBanner('success', 'Profil supprimé', `Le profil <strong>${escapeHtml(rawInput)}</strong> et sa clé associée ont été supprimés.`);
+    }
+
+    /**
+     * Efface la clé API du profil courant (ou du champ)
+     */
+    function clearApiKeyStorage() {
+      const userKey = normalizeUserId(els.userProfileIdInput.value);
+      if (userKey) {
+        const profiles = readUserProfiles();
+        if (profiles[userKey]) {
+          profiles[userKey].apiKey = '';
+          profiles[userKey].createdAt = null;
+          profiles[userKey].expiresAt = null;
+          profiles[userKey].updatedAt = Date.now();
+          writeUserProfiles(profiles);
+        }
+      }
+      refreshUserProfileSelect(userKey);
+      updateApiKeyStatusUi('', null);
+    }
+
+    /**
+     * Met à jour l'affichage de la validité, de l'expiration et des alertes liées à la clé API
+     */
+    function updateApiKeyStatusUi(keyValue, meta) {
+      if (!els.apiKeyStorageStatus || !els.apiKeyExpiryBadge || !els.apiKeyDatesMeta) return;
+      const cleanKey = String(keyValue || '').trim();
+      const activeUser = els.userProfileIdInput ? els.userProfileIdInput.value.trim() : '';
+
+      if (!cleanKey) {
+        els.apiKeyStorageStatus.textContent = activeUser
+          ? `Aucune clé enregistrée pour ${activeUser} (validité 6 mois / 180 jours)`
+          : 'Aucune clé enregistrée — renseignez un identifiant/e-mail et une clé (validité 6 mois)';
+        els.apiKeyStorageStatus.className = 'text-slate-600 font-medium';
+        els.apiKeyExpiryBadge.textContent = 'Non enregistrée';
+        els.apiKeyExpiryBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-200 text-slate-700';
+        els.apiKeyDatesMeta.textContent = 'Durée standard : 6 mois (15 552 000 s / 180 jours)';
+        return;
+      }
+
+      const effectiveMeta = meta || readApiKeyMeta() || {
+        createdAt: Date.now(),
+        expiresAt: Date.now() + API_KEY_VALIDITY_MS,
+        validitySeconds: API_KEY_VALIDITY_SECONDS,
+      };
+
+      const remainingMs = effectiveMeta.expiresAt - Date.now();
+      const remainingDays = Math.ceil(remainingMs / 86400000);
+      const expFormatted = formatShortDateFr(effectiveMeta.expiresAt);
+      const createdFormatted = formatShortDateFr(effectiveMeta.createdAt);
+
+      els.apiKeyDatesMeta.textContent = `Créée le ${createdFormatted} • Échéance le ${expFormatted} (6 mois / 180 j)`;
+
+      if (remainingMs <= 0) {
+        els.apiKeyStorageStatus.textContent = `Clé expirée depuis le ${expFormatted} — cliquez sur « Mettre à jour / Renouveler (+6 mois) ».`;
+        els.apiKeyStorageStatus.className = 'text-rose-700 font-semibold';
+        els.apiKeyExpiryBadge.textContent = 'Expirée';
+        els.apiKeyExpiryBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800';
+      } else if (remainingDays <= 15) {
+        els.apiKeyStorageStatus.textContent = `Expire bientôt (${remainingDays} j restant${remainingDays > 1 ? 's' : ''}) — renouvellement conseillé.`;
+        els.apiKeyStorageStatus.className = 'text-amber-800 font-semibold';
+        els.apiKeyExpiryBadge.textContent = `Bientôt expirée (${remainingDays} j)`;
+        els.apiKeyExpiryBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800';
+      } else {
+        els.apiKeyStorageStatus.textContent = activeUser
+          ? `Sauvegardée pour ${activeUser} • ${remainingDays} jours de validité restants`
+          : `Sauvegardée localement • ${remainingDays} jours de validité restants`;
+        els.apiKeyStorageStatus.className = 'text-emeraldSim-700 font-medium';
+        els.apiKeyExpiryBadge.textContent = `Active • Expire le ${expFormatted}`;
+        els.apiKeyExpiryBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emeraldSim-100 text-emeraldSim-800';
+      }
+    }
+
+    /**
+     * Met à jour ou renouvelle la clé API pour une nouvelle période de 6 mois
+     */
+    function handleRenewOrUpdateApiKey() {
+      const currentVal = els.apiKeyInput.value.trim();
+      if (!currentVal) {
+        showBanner(
+          'warning',
+          'Saisissez une clé API à enregistrer ou renouveler',
+          'Collez votre token Météo-France dans le champ <strong>Clé API</strong>, puis cliquez sur <strong>Mettre à jour / Renouveler (+6 mois)</strong>.'
+        );
+        els.apiKeyInput.focus();
+        return;
+      }
+
+      const meta = saveApiKeyWithValidity(currentVal, { renewOnly: true, notify: true });
+      if (meta) {
+        updateApiKeyStatusUi(currentVal, meta);
+      }
+    }
+
+    /**
+     * Affiche un message d'information, de succès, d'avertissement ou d'erreur
+     * dans le bandeau dédié (sans jamais utiliser alert()).
+     */
+    function showBanner(type, title, message) {
+      const styles = {
+        info: 'bg-sky-50 border-sky-200 text-sky-900',
+        success: 'bg-emeraldSim-50 border-emeraldSim-200 text-emerald-950',
+        warning: 'bg-amber-50 border-amber-200 text-amber-950',
+        error: 'bg-rose-50 border-rose-200 text-rose-950',
+      };
+
+      els.statusBanner.className = `rounded-xl border p-4 text-sm transition-all ${styles[type] || styles.info}`;
+      els.statusBannerContent.innerHTML = `
+        <p class="font-semibold">${escapeHtml(title)}</p>
+        <p class="text-xs sm:text-sm leading-relaxed opacity-90">${message}</p>
+      `;
+      els.statusBanner.classList.remove('hidden');
+    }
+
+    function hideBanner() {
+      els.statusBanner.classList.add('hidden');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    /**
+     * Formule officielle COSTIC (« professionnel de l'énergie ») pour un pas journalier.
+     */
+    function computeDailyCosticDju(tn, tx, baseTemp) {
+      if (Number.isNaN(tn) || Number.isNaN(tx) || Number.isNaN(baseTemp)) {
+        return { dju: 0, regime: 'Donnée invalide' };
+      }
+
+      if (tn >= baseTemp) {
+        return { dju: 0, regime: `Tn ≥ ${formatFr(baseTemp, 1)} °C (nul)` };
+      }
+
+      if (tx <= baseTemp) {
+        const dju = Math.max(0, baseTemp - (tn + tx) / 2);
+        return { dju, regime: `Tx ≤ ${formatFr(baseTemp, 1)} °C (froid)` };
+      }
+
+      const denom = tx - tn;
+      if (denom <= 0) {
+        const dju = Math.max(0, baseTemp - tn);
+        return { dju, regime: 'Demi-saison (amplitude nulle)' };
+      }
+
+      const ratio = (baseTemp - tn) / denom;
+      const dju = Math.max(0, (baseTemp - tn) * (0.08 + 0.42 * ratio));
+      return { dju, regime: 'Demi-saison COSTIC' };
+    }
+
+    /**
+     * Génère un jeu de données d'exemple réaliste couvrant plusieurs mois jusqu'à aujourd'hui
+     * et adapté à la station sélectionnée pour que le changement de station modifie aussi les valeurs.
+     */
+    function generateRiorgesSampleData(stationCode = '42253001') {
+      const rows = [];
+      const totalDays = 120;
+      const endDate = new Date();
+      endDate.setHours(12, 0, 0, 0);
+
+      // Décalage thermique léger selon le code station (ex. Riorges 42253001 = référence 0 °C)
+      const numericId = parseInt(String(stationCode || '42253001').replace(/\D/g, ''), 10) || 42253001;
+      const stationOffset = stationCode === '42253001'
+        ? 0
+        : (((numericId % 19) - 9) * 0.25);
+
+      for (let i = totalDays - 1; i >= 0; i--) {
+        const d = new Date(endDate);
+        d.setDate(endDate.getDate() - i);
+
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const dateStr = `${yyyy}-${mm}-${dd}`;
+
+        const dayOfYear = Math.floor((d - new Date(yyyy, 0, 0)) / 86400000);
+        const seasonalWave = Math.cos(((dayOfYear - 20) / 365) * 2 * Math.PI);
+        const synoptics =
+          Math.sin(i * 0.43 + (numericId % 7)) * 2.4 +
+          Math.cos(i * 0.19) * 1.5;
+
+        const baseMean = 10.2 - seasonalWave * 6.8 + synoptics * 0.55 + stationOffset;
+        const amplitude = Math.max(4.5, 7.6 - seasonalWave * 1.4 + Math.sin(i * 0.71) * 1.6);
+
+        const tn = Number((baseMean - amplitude * 0.52).toFixed(1));
+        const tx = Number((baseMean + amplitude * 0.48).toFixed(1));
+
+        rows.push({
+          date: dateStr,
+          tn: Math.min(tn, tx - 0.5),
+          tx: Math.max(tx, tn + 0.5),
+        });
+      }
+
+      return rows;
+    }
+
+    /**
+     * Normalise une chaîne de date variée (YYYY-MM-DD, YYYYMMDD, DD/MM/YYYY, YYYY-MM-DD HH:mm:ss)
+     * vers le format canonique YYYY-MM-DD.
+     */
+    function normalizeDateString(rawDate) {
+      if (!rawDate) return null;
+      const s = String(rawDate).trim().replace(/^["']|["']$/g, '');
+      if (!s) return null;
+
+      const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (isoMatch) {
+        return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+      }
+
+      const compactMatch = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+      if (compactMatch) {
+        return `${compactMatch[1]}-${compactMatch[2]}-${compactMatch[3]}`;
+      }
+
+      const frMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (frMatch) {
+        return `${frMatch[3]}-${frMatch[2].padStart(2, '0')}-${frMatch[1].padStart(2, '0')}`;
+      }
+
+      return null;
+    }
+
+    /**
+     * Parse un nombre décimal acceptant la virgule ou le point
+     */
+    function parseDecimal(val) {
+      if (val === null || val === undefined) return NaN;
+      const cleaned = String(val).trim().replace(/^["']|["']$/g, '').replace(',', '.');
+      if (cleaned === '' || cleaned === '-' || /^na$/i.test(cleaned)) return NaN;
+      const num = Number(cleaned);
+      return Number.isFinite(num) ? num : NaN;
+    }
+
+    /**
+     * Détecte automatiquement le séparateur CSV (; ou ,) et parse les lignes (DATE, TN, TX).
+     */
+    function parseCsvText(csvText) {
+      const text = String(csvText || '').trim();
+      if (!text) {
+        throw new Error('Le contenu CSV est vide.');
+      }
+
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !l.startsWith('#'));
+
+      if (lines.length < 2) {
+        throw new Error('Le CSV doit contenir une ligne d’en-tête et au moins une ligne de données.');
+      }
+
+      const headerLine = lines[0];
+      const semiCount = (headerLine.match(/;/g) || []).length;
+      const commaCount = (headerLine.match(/,/g) || []).length;
+      const delimiter = semiCount >= commaCount ? ';' : ',';
+
+      const splitLine = (line) => {
+        const result = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            inQuotes = !inQuotes;
+          } else if (ch === delimiter && !inQuotes) {
+            result.push(current);
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        result.push(current);
+        return result;
+      };
+
+      const headers = splitLine(headerLine).map((h) =>
+        h.trim().replace(/^["']|["']$/g, '').toUpperCase()
+      );
+
+      let dateIdx = headers.findIndex((h) =>
+        ['DATE', 'AAAAMMJJ', 'YYYYMMDD', 'DH_UTC', 'JJ/MM/AAAA', 'JOUR'].includes(h)
+      );
+      if (dateIdx === -1) {
+        dateIdx = headers.findIndex((h) => h.includes('DATE') || h.includes('JOUR') || h.includes('TIME'));
+      }
+
+      let tnIdx = headers.findIndex((h) => ['TN', 'TMIN', 'TEMP_MIN', 'T_MIN'].includes(h));
+      if (tnIdx === -1) {
+        tnIdx = headers.findIndex((h) => h.startsWith('TN'));
+      }
+
+      let txIdx = headers.findIndex((h) => ['TX', 'TMAX', 'TEMP_MAX', 'T_MAX'].includes(h));
+      if (txIdx === -1) {
+        txIdx = headers.findIndex((h) => h.startsWith('TX'));
+      }
+
+      if (dateIdx === -1 || tnIdx === -1 || txIdx === -1) {
+        throw new Error(
+          `Colonnes requises introuvables (en-têtes détectés : ${headers.join(', ')}). Attendu : une colonne date et les colonnes TN et TX.`
+        );
+      }
+
+      const records = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = splitLine(lines[i]);
+        if (cols.length <= Math.max(dateIdx, tnIdx, txIdx)) continue;
+
+        const normDate = normalizeDateString(cols[dateIdx]);
+        const tn = parseDecimal(cols[tnIdx]);
+        const tx = parseDecimal(cols[txIdx]);
+
+        if (normDate && !Number.isNaN(tn) && !Number.isNaN(tx)) {
+          records.push({ date: normDate, tn, tx });
+        }
+      }
+
+      if (records.length === 0) {
+        throw new Error('Aucune ligne valide avec date, TN et TX exploitables n’a été trouvée dans le CSV.');
+      }
+
+      records.sort((a, b) => a.date.localeCompare(b.date));
+      return records;
+    }
+
+    /**
+     * Filtre strictement les enregistrements selon state.dateStart et state.dateEnd (inclusifs).
+     */
+    function filterRecordsByPeriod(records, dateStart, dateEnd) {
+      return records.filter((rec) => {
+        if (dateStart && rec.date < dateStart) return false;
+        if (dateEnd && rec.date > dateEnd) return false;
+        return true;
+      });
+    }
+
+    /**
+     * Met à jour l'indicateur visuel de la période sélectionnée
+     */
+    function updatePeriodBadge(filteredCount, totalCount) {
+      const startTxt = state.dateStart ? formatDateFr(state.dateStart) : 'début';
+      const endTxt = state.dateEnd ? formatDateFr(state.dateEnd) : 'aujourd’hui';
+
+      if (state.dateStart && state.dateEnd && state.dateStart > state.dateEnd) {
+        els.periodStatusBadge.textContent = `Plage inversée (${startTxt} > ${endTxt}) — 0 jour`;
+        els.periodStatusBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full font-semibold bg-rose-100 text-rose-800';
+        return;
+      }
+
+      els.periodStatusBadge.textContent = `Période : ${startTxt} → ${endTxt} (${filteredCount}/${totalCount} j)`;
+      els.periodStatusBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full font-medium bg-brand-50 text-brand-700';
+    }
+
+    /**
+     * Recalcule l'ensemble des DJU, cumuls, KPIs, répartition mensuelle, graphique et tableau
+     */
+    function recalculateAll() {
+      state.filteredRecords = filterRecordsByPeriod(state.rawRecords, state.dateStart, state.dateEnd);
+      updatePeriodBadge(state.filteredRecords.length, state.rawRecords.length);
+
+      let runningCum = 0;
+      state.computedRows = state.filteredRecords.map((rec) => {
+        const { dju, regime } = computeDailyCosticDju(rec.tn, rec.tx, state.baseTemp);
+        runningCum += dju;
+        return {
+          date: rec.date,
+          tn: rec.tn,
+          tx: rec.tx,
+          regime,
+          dju,
+          cumDju: runningCum,
+        };
+      });
+
+      renderKpis();
+      renderMonthlyBreakdown();
+      renderChart();
+      renderTable();
+
+      els.btnExportCsv.disabled = state.computedRows.length === 0;
+    }
+
+    /**
+     * Met à jour les 4 cartes de synthèse (KPIs)
+     */
+    function renderKpis() {
+      const rows = state.computedRows;
+      const count = rows.length;
+
+      if (count === 0) {
+        els.kpiTotalDju.textContent = '0,0';
+        els.kpiBaseLabel.textContent = `Base ${formatFr(state.baseTemp, 1)} °C • Station ${state.stationId}`;
+        els.kpiAvgDju.textContent = '0,00';
+        els.kpiActiveDays.textContent = '0 jour de chauffe (> 0)';
+        els.kpiTotalDaysLabel.textContent = 'sur 0 jour filtré';
+        els.kpiAvgTn.textContent = '— °C';
+        els.kpiAvgTx.textContent = '— °C';
+        return;
+      }
+
+      const totalDju = rows[rows.length - 1].cumDju;
+      const avgDju = totalDju / count;
+      const activeDays = rows.filter((r) => r.dju > 0.0001).length;
+      const avgTn = rows.reduce((acc, r) => acc + r.tn, 0) / count;
+      const avgTx = rows.reduce((acc, r) => acc + r.tx, 0) / count;
+
+      els.kpiTotalDju.textContent = formatFr(totalDju, 1);
+      els.kpiBaseLabel.textContent = `Base ${formatFr(state.baseTemp, 1)} °C • Station ${state.stationId}`;
+      els.kpiAvgDju.textContent = formatFr(avgDju, 2);
+      els.kpiActiveDays.textContent = `${activeDays} jour${activeDays > 1 ? 's' : ''} de chauffe (> 0)`;
+      els.kpiTotalDaysLabel.textContent = `sur ${count} jour${count > 1 ? 's' : ''} filtré${count > 1 ? 's' : ''}`;
+      els.kpiAvgTn.textContent = `${formatFr(avgTn, 1)} °C`;
+      els.kpiAvgTx.textContent = `${formatFr(avgTx, 1)} °C`;
+    }
+
+    /**
+     * Affiche la répartition mensuelle des DJU sur la période filtrée
+     */
+    function renderMonthlyBreakdown() {
+      const rows = state.computedRows;
+      if (rows.length === 0) {
+        els.monthlyBreakdownContainer.innerHTML = '<span class="text-xs text-slate-400">Aucune donnée mensuelle sur cette période</span>';
+        return;
+      }
+
+      const monthMap = new Map();
+      for (const r of rows) {
+        const ym = r.date.slice(0, 7); // YYYY-MM
+        const current = monthMap.get(ym) || { dju: 0, days: 0 };
+        current.dju += r.dju;
+        current.days += 1;
+        monthMap.set(ym, current);
+      }
+
+      const monthNames = [
+        'Janv.', 'Févr.', 'Mars', 'Avril', 'Mai', 'Juin',
+        'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'
+      ];
+
+      const chips = Array.from(monthMap.entries()).map(([ym, info]) => {
+        const [y, m] = ym.split('-');
+        const label = `${monthNames[Number(m) - 1] || m} ${y}`;
+        return `
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+            <span class="font-semibold text-slate-700">${escapeHtml(label)}</span>
+            <span class="font-bold text-brand-600 tabular-nums">${formatFr(info.dju, 1)} DJU</span>
+            <span class="text-slate-400">(${info.days} j)</span>
+          </div>
+        `;
+      });
+
+      els.monthlyBreakdownContainer.innerHTML = chips.join('');
+    }
+
+    /**
+     * Construit ou met à jour le graphique Chart.js (mode DJU + Cumul ou Températures Tn / Tx)
+     */
+    function renderChart() {
+      const canvas = document.getElementById('djuChart');
+      if (!canvas || typeof Chart === 'undefined') return;
+
+      const labels = state.computedRows.map((r) => formatDateFr(r.date));
+      const djuValues = state.computedRows.map((r) => Number(r.dju.toFixed(2)));
+      const cumValues = state.computedRows.map((r) => Number(r.cumDju.toFixed(2)));
+      const tnValues = state.computedRows.map((r) => Number(r.tn.toFixed(1)));
+      const txValues = state.computedRows.map((r) => Number(r.tx.toFixed(1)));
+
+      if (state.chartInstance) {
+        state.chartInstance.destroy();
+        state.chartInstance = null;
+      }
+
+      const isDjuMode = state.chartMode === 'dju';
+      els.chartSubtitle.textContent = isDjuMode
+        ? `DJU journaliers (barres) et cumul progressif (courbe) — Base ${formatFr(state.baseTemp, 1)} °C`
+        : `Températures minimales (Tn) et maximales (Tx) journalières — Seuil de base ${formatFr(state.baseTemp, 1)} °C`;
+
+      const datasets = isDjuMode
+        ? [
+            {
+              type: 'bar',
+              label: 'DJU journalier',
+              data: djuValues,
+              backgroundColor: 'rgba(0, 0, 145, 0.72)',
+              borderColor: 'rgba(0, 0, 145, 1)',
+              borderWidth: 1,
+              borderRadius: 4,
+              yAxisID: 'y',
+              order: 2,
+            },
+            {
+              type: 'line',
+              label: 'DJU cumulé',
+              data: cumValues,
+              borderColor: '#059669',
+              backgroundColor: 'rgba(5, 150, 105, 0.12)',
+              borderWidth: 2.5,
+              pointRadius: labels.length > 45 ? 0 : 2.5,
+              pointHoverRadius: 4,
+              tension: 0.25,
+              fill: true,
+              yAxisID: 'y1',
+              order: 1,
+            },
+          ]
+        : [
+            {
+              type: 'line',
+              label: 'Tx max (°C)',
+              data: txValues,
+              borderColor: '#d97706',
+              backgroundColor: 'rgba(217, 119, 6, 0.1)',
+              borderWidth: 2,
+              pointRadius: labels.length > 45 ? 0 : 2.5,
+              tension: 0.25,
+              yAxisID: 'y',
+            },
+            {
+              type: 'line',
+              label: 'Tn min (°C)',
+              data: tnValues,
+              borderColor: '#0284c7',
+              backgroundColor: 'rgba(2, 132, 199, 0.1)',
+              borderWidth: 2,
+              pointRadius: labels.length > 45 ? 0 : 2.5,
+              tension: 0.25,
+              yAxisID: 'y',
+            },
+          ];
+
+      const scales = isDjuMode
+        ? {
+            x: {
+              grid: { display: false },
+              ticks: { maxTicksLimit: 10, color: '#64748b', font: { size: 11 } },
+            },
+            y: {
+              type: 'linear',
+              position: 'left',
+              beginAtZero: true,
+              title: { display: true, text: 'DJU / jour', color: '#000091', font: { size: 11, weight: '600' } },
+              ticks: { color: '#475569', font: { size: 11 } },
+              grid: { color: '#f1f5f9' },
+            },
+            y1: {
+              type: 'linear',
+              position: 'right',
+              beginAtZero: true,
+              title: { display: true, text: 'Cumul DJU', color: '#047857', font: { size: 11, weight: '600' } },
+              ticks: { color: '#047857', font: { size: 11 } },
+              grid: { drawOnChartArea: false },
+            },
+          }
+        : {
+            x: {
+              grid: { display: false },
+              ticks: { maxTicksLimit: 10, color: '#64748b', font: { size: 11 } },
+            },
+            y: {
+              type: 'linear',
+              position: 'left',
+              title: { display: true, text: 'Température (°C)', color: '#334155', font: { size: 11, weight: '600' } },
+              ticks: { color: '#475569', font: { size: 11 } },
+              grid: { color: '#f1f5f9' },
+            },
+          };
+
+      state.chartInstance = new Chart(canvas.getContext('2d'), {
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { usePointStyle: true, boxWidth: 8, font: { size: 12 } },
+            },
+          },
+          scales,
+        },
+      });
+    }
+
+    /**
+     * Remplit le tableau journalier détaillé
+     */
+    function renderTable() {
+      const rows = state.computedRows;
+      els.tableRowCount.textContent = `${rows.length} ligne${rows.length > 1 ? 's' : ''}`;
+
+      if (rows.length === 0) {
+        els.djuTableBody.innerHTML = `
+          <tr>
+            <td colspan="5" class="px-4 py-10 text-center text-sm text-slate-500">
+              Aucune donnée sur la période sélectionnée (${escapeHtml(formatDateFr(state.dateStart))} → ${escapeHtml(formatDateFr(state.dateEnd))}). Ajustez les dates ou cliquez sur <strong>« Charger un exemple Riorges »</strong>.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      const html = rows
+        .map((r) => {
+          const badgeClass =
+            r.dju === 0
+              ? 'bg-slate-100 text-slate-600'
+              : r.regime.includes('froid')
+                ? 'bg-sky-100 text-sky-800'
+                : 'bg-amber-100 text-amber-800';
+
+          return `
+            <tr class="hover:bg-slate-50/80 transition">
+              <td class="px-4 py-2.5 font-mono text-xs sm:text-sm text-slate-800 whitespace-nowrap">
+                ${escapeHtml(formatDateFr(r.date))}
+              </td>
+              <td class="px-4 py-2.5 text-right font-mono text-xs sm:text-sm text-sky-700 whitespace-nowrap">
+                ${formatFr(r.tn, 1)}
+              </td>
+              <td class="px-4 py-2.5 text-right font-mono text-xs sm:text-sm text-amber-700 whitespace-nowrap">
+                ${formatFr(r.tx, 1)}
+              </td>
+              <td class="px-4 py-2.5 text-xs whitespace-nowrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full font-medium ${badgeClass}">
+                  ${escapeHtml(r.regime)}
+                </span>
+              </td>
+              <td class="px-4 py-2.5 text-right font-mono text-xs sm:text-sm font-bold text-brand-600 whitespace-nowrap">
+                ${formatFr(r.dju, 2)}
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      els.djuTableBody.innerHTML = html;
+    }
+
+    /**
+     * Synchronise le champ numérique et le curseur de température de base, puis recalcule
+     */
+    function handleBaseTempChange(rawValue, options = {}) {
+      const { skipRecalc = false } = options;
+      const parsed = parseFloat(String(rawValue).replace(',', '.'));
+      if (Number.isNaN(parsed)) return;
+
+      state.baseTemp = parsed;
+      els.baseTempInput.value = String(parsed);
+      const clampedForSlider = Math.max(10, Math.min(22, parsed));
+      els.baseTempRange.value = String(clampedForSlider);
+      els.baseTempBadge.textContent = `${formatFr(parsed, 1)} °C`;
+      savePreferences();
+      if (!skipRecalc) {
+        recalculateAll();
+      }
+    }
+
+    /**
+     * Synchronise la sélection de station entre la liste déroulante et le champ id-station,
+     * met à jour automatiquement les données/DJU de la station sélectionnée, et déclenche
+     * la commande API DPClim uniquement si une clé API valide est configurée et que `autoFetchApi` est vrai.
+     */
+    function applyStationId(newStationId, options = {}) {
+      const { sourceLabel = '', autoFetchApi = false, forceSampleRefresh = true } =
+        typeof options === 'string' ? { sourceLabel: options } : options;
+
+      const cleanId = String(newStationId || '').trim();
+      if (!cleanId) return;
+
+      const previousStation = state.stationId;
+      state.stationId = cleanId;
+      els.stationId.value = cleanId;
+
+      const matchingOption = Array.from(els.stationSelect.options).find((opt) => opt.value === cleanId);
+      if (matchingOption) {
+        els.stationSelect.value = cleanId;
+      }
+
+      const foundMeta = state.stationsCatalog.find((st) => String(st.id) === cleanId);
+      if (foundMeta) {
+        els.stationMetaInfo.innerHTML = `Station sélectionnée : <strong>${escapeHtml(foundMeta.id)}</strong> — ${escapeHtml(foundMeta.label)}`;
+      } else if (cleanId === '42253001') {
+        els.stationMetaInfo.innerHTML = 'Station sélectionnée : <strong>42253001</strong> — Saint-Léger-sur-Roanne / Riorges AERO (Loire, 42).';
+      } else {
+        els.stationMetaInfo.innerHTML = `Station sélectionnée : <strong>${escapeHtml(cleanId)}</strong>${sourceLabel ? ` (${escapeHtml(sourceLabel)})` : ''}`;
+      }
+
+      savePreferences();
+
+      const isDemoSource = !state.dataSourceLabel || state.dataSourceLabel.startsWith('Exemple');
+      if (forceSampleRefresh && (isDemoSource || state.rawRecords.length === 0)) {
+        state.rawRecords = generateRiorgesSampleData(cleanId);
+        state.dataSourceLabel = `Exemple station ${cleanId}`;
+      }
+
+      recalculateAll();
+
+      const apiKey = els.apiKeyInput.value.trim();
+      const meta = readApiKeyMeta();
+      const isKeyExpired = meta && typeof meta.expiresAt === 'number' && meta.expiresAt <= Date.now();
+
+      if (autoFetchApi && apiKey && !isKeyExpired && previousStation !== cleanId) {
+        orderDailyExport({ silentError: true });
+      } else if (previousStation !== cleanId) {
+        showBanner(
+          'info',
+          `Station mise à jour : ${escapeHtml(cleanId)}`,
+          foundMeta
+            ? `DJU recalculés pour <strong>${escapeHtml(foundMeta.label)}</strong>. Cliquez sur <strong>1. Commander &amp; récupérer auto</strong> pour interroger l'API DPClim sur cette station.`
+            : `DJU recalculés pour la station <strong class="font-mono">${escapeHtml(cleanId)}</strong>. Cliquez sur <strong>1. Commander &amp; récupérer auto</strong> pour télécharger les relevés officiels.`
+        );
+      }
+    }
+
+    /**
+     * Charge la liste des stations quotidiennes disponibles pour le département saisi
+     * via GET /liste-stations/quotidienne?id-departement=XX
+     */
+    async function loadStationsForDepartment() {
+      const apiKey = els.apiKeyInput.value.trim();
+      const dept = els.deptCodeInput.value.trim();
+
+      if (!apiKey) {
+        showBanner('warning', 'Clé API manquante', 'Renseignez votre clé <code>apikey</code> DPClim dans le cadre en haut de page pour interroger les stations Météo-France.');
+        return;
+      }
+      if (!dept) {
+        showBanner('warning', 'Département manquant', 'Indiquez un numéro de département (ex. <code>42</code> pour la Loire).');
+        return;
+      }
+
+      state.deptCode = dept;
+      savePreferences();
+
+      const url = `${DPCLIM_BASE_URL}/liste-stations/quotidienne?id-departement=${encodeURIComponent(dept)}`;
+      els.btnLoadStations.disabled = true;
+      showBanner('info', 'Chargement des stations…', `Appel vers <code>/liste-stations/quotidienne?id-departement=${escapeHtml(dept)}</code>.`);
+
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: {
+            accept: '*/*',
+            apikey: apiKey,
+          },
+        });
+
+        const rawText = await resp.text();
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} : ${rawText || resp.statusText}`);
+        }
+
+        const parsed = JSON.parse(rawText);
+        const list = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.stations)
+            ? parsed.stations
+            : Array.isArray(parsed?.data)
+              ? parsed.data
+              : [];
+
+        if (list.length === 0) {
+          throw new Error(`Aucune station quotidienne retournée pour le département ${dept}.`);
+        }
+
+        const normalized = list
+          .map((item) => {
+            const id = String(
+              item.id ?? item['id-station'] ?? item.id_station ?? item.code ?? item.poste ?? ''
+            ).trim();
+            const nom = String(item.nom ?? item.name ?? item.libelle ?? 'Station').trim();
+            const commune = String(item.commune ?? item.ville ?? item.lieu ?? '').trim();
+            const alt = item.altitude ?? item.alt ?? '';
+            const altText = alt !== '' && alt !== null && alt !== undefined ? ` (${alt} m)` : '';
+            const communeText = commune ? ` — ${commune}` : '';
+            return {
+              id,
+              label: `${id} — ${nom}${communeText}${altText}`,
+            };
+          })
+          .filter((st) => st.id.length > 0)
+          .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+
+        state.stationsCatalog = normalized;
+
+        els.stationSelect.innerHTML = normalized
+          .map((st) => `<option value="${escapeHtml(st.id)}">${escapeHtml(st.label)}</option>`)
+          .join('');
+
+        const targetId = normalized.some((s) => s.id === '42253001')
+          ? '42253001'
+          : normalized.some((s) => s.id === state.stationId)
+            ? state.stationId
+            : normalized[0].id;
+
+        applyStationId(targetId, { sourceLabel: `Département ${dept}`, autoFetchApi: false, forceSampleRefresh: true });
+        showBanner(
+          'success',
+          `${normalized.length} stations chargées (département ${escapeHtml(dept)})`,
+          `Station active : <strong class="font-mono">${escapeHtml(targetId)}</strong>. Vous pouvez en choisir une autre dans la liste déroulante.`
+        );
+      } catch (err) {
+        showBanner(
+          'error',
+          'Impossible de charger la liste des stations',
+          `${escapeHtml(err.message)}. Les données locales/CSV restent disponibles sans interruption.`
+        );
+      } finally {
+        els.btnLoadStations.disabled = false;
+      }
+    }
+
+    /**
+     * Arrête proprement le polling automatique
+     */
+    function stopPolling(message = 'Polling arrêté.') {
+      if (state.pollingTimer) {
+        clearInterval(state.pollingTimer);
+        state.pollingTimer = null;
+      }
+      state.pollingActive = false;
+      els.btnStopPolling.disabled = true;
+      els.pollingStatusText.textContent = message;
+    }
+
+    /**
+     * Tente de télécharger le fichier CSV d'une commande donnée.
+     */
+    async function tryFetchOrderOnce(apiKey, orderId, fromPolling = false) {
+      const url = `${DPCLIM_BASE_URL}/commande/fichier?id-cmde=${encodeURIComponent(orderId)}`;
+      const resp = await fetch(url, {
+        method: 'GET',
+        headers: {
+          accept: '*/*',
+          apikey: apiKey,
+        },
+      });
+
+      const bodyText = await resp.text();
+
+      if (resp.status === 202 || resp.status === 204 || /en cours|not ready|pending|pas encore/i.test(bodyText)) {
+        if (fromPolling) {
+          els.pollingStatusText.textContent = `Commande ${orderId} en préparation… (tentative ${state.pollingAttempts}/${MAX_POLLING_ATTEMPTS})`;
+        }
+        return false;
+      }
+
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} : ${bodyText || resp.statusText}`);
+      }
+
+      const records = parseCsvText(bodyText);
+      stopPolling(`CSV récupéré avec succès pour la commande ${orderId} (${records.length} jours).`);
+      state.rawRecords = records;
+      state.dataSourceLabel = `API DPClim (commande ${orderId})`;
+      recalculateAll();
+      showBanner(
+        'success',
+        'Données climatiques API chargées',
+        `${records.length} journées importées depuis la commande <strong class="font-mono">${escapeHtml(orderId)}</strong>, filtrées selon votre période.`
+      );
+      return true;
+    }
+
+    /**
+     * Lance le polling automatique sur un identifiant de commande
+     */
+    async function startOrderPolling(orderId) {
+      const apiKey = els.apiKeyInput.value.trim();
+      if (!apiKey) {
+        showBanner('warning', 'Clé API manquante', 'Veuillez renseigner votre clé <code>apikey</code> DPClim.');
+        return;
+      }
+      if (!orderId) {
+        showBanner('warning', 'Identifiant de commande manquant', 'Renseignez un numéro de commande (ex. <code>2026053305712</code>).');
+        return;
+      }
+
+      savePreferences();
+      stopPolling();
+      state.pollingActive = true;
+      state.pollingAttempts = 0;
+      els.btnStopPolling.disabled = false;
+
+      const tick = async () => {
+        if (!state.pollingActive) return;
+        state.pollingAttempts += 1;
+        els.pollingStatusText.textContent = `Interrogation /commande/fichier (${orderId}) — tentative ${state.pollingAttempts}/${MAX_POLLING_ATTEMPTS}…`;
+
+        try {
+          const done = await tryFetchOrderOnce(apiKey, orderId, true);
+          if (done) return;
+        } catch (err) {
+          stopPolling(`Erreur pendant le polling : ${err.message}`);
+          showBanner('error', 'Erreur lors de la récupération du CSV', escapeHtml(err.message));
+          return;
+        }
+
+        if (state.pollingAttempts >= MAX_POLLING_ATTEMPTS) {
+          stopPolling(`Limite de ${MAX_POLLING_ATTEMPTS} tentatives atteinte. Vous pouvez relancer via « 2. Récupérer / Polling ».`);
+          showBanner(
+            'warning',
+            'Délai de préparation dépassé pour le moment',
+            `Le fichier de la commande <strong class="font-mono">${escapeHtml(orderId)}</strong> n'était pas encore prêt après ${MAX_POLLING_ATTEMPTS} essais. Cliquez sur <strong>« 2. Récupérer / Polling »</strong> pour réessayer.`
+          );
+        }
+      };
+
+      await tick();
+      if (state.pollingActive) {
+        state.pollingTimer = setInterval(tick, POLLING_INTERVAL_MS);
+      }
+    }
+
+    /**
+     * Étape 1 + démarrage auto du polling : commande d'un export quotidien asynchrone
+     */
+    async function orderDailyExport(options = {}) {
+      const { silentError = false } = options;
+      const apiKey = els.apiKeyInput.value.trim();
+      const station = state.stationId || els.stationId.value.trim();
+      const dStart = state.dateStart;
+      const dEnd = state.dateEnd;
+
+      if (!apiKey) {
+        if (!silentError) {
+          showBanner('warning', 'Clé API manquante', 'Veuillez renseigner votre clé <code>apikey</code> Météo-France DPClim avant de lancer la commande.');
+        }
+        return;
+      }
+
+      const meta = readApiKeyMeta();
+      if (meta && typeof meta.expiresAt === 'number' && meta.expiresAt <= Date.now()) {
+        showBanner(
+          'warning',
+          'Clé API expirée (validité 6 mois atteinte)',
+          `Votre clé a expiré le <strong>${formatShortDateFr(meta.expiresAt)}</strong>. Cliquez sur <strong>Mettre à jour / Renouveler (+6 mois)</strong> ou saisissez un nouveau token.`
+        );
+        return;
+      }
+
+      if (!station || !dStart || !dEnd) {
+        if (!silentError) {
+          showBanner('warning', 'Paramètres incomplets', 'Vérifiez l’identifiant de station ainsi que les dates de début et de fin.');
+        }
+        return;
+      }
+      if (dStart > dEnd) {
+        if (!silentError) {
+          showBanner('warning', 'Dates incohérentes', 'La date de début doit être antérieure ou égale à la date de fin.');
+        }
+        return;
+      }
+
+      const startIso = `${dStart}T00:00:00Z`;
+      const endIso = `${dEnd}T23:59:59Z`;
+      const url = `${DPCLIM_BASE_URL}/commande-station/quotidienne?id-station=${encodeURIComponent(station)}&date-deb-periode=${encodeURIComponent(startIso)}&date-fin-periode=${encodeURIComponent(endIso)}`;
+
+      els.btnOrderDaily.disabled = true;
+      showBanner('info', 'Envoi de la commande DPClim…', `Appel vers <code>/commande-station/quotidienne</code> pour la station <strong>${escapeHtml(station)}</strong> (${escapeHtml(dStart)} → ${escapeHtml(dEnd)}).`);
+
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: {
+            accept: '*/*',
+            apikey: apiKey,
+          },
+        });
+
+        const textBody = await resp.text();
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} : ${textBody || resp.statusText}`);
+        }
+
+        let orderId = '';
+        try {
+          const json = JSON.parse(textBody);
+          orderId =
+            json?.elaboreProduitAvecDemandeResponse?.return ||
+            json?.return ||
+            json?.id_cmde ||
+            json?.cmde_id ||
+            '';
+        } catch (_) {
+          orderId = textBody.replace(/"/g, '').trim();
+        }
+
+        if (orderId) {
+          els.orderIdInput.value = String(orderId);
+          savePreferences();
+          showBanner(
+            'success',
+            'Commande acceptée — récupération automatique lancée',
+            `Identifiant de commande : <strong class="font-mono">${escapeHtml(orderId)}</strong>. Le téléchargement du CSV est interrogé automatiquement toutes les 3 secondes.`
+          );
+          await startOrderPolling(String(orderId));
+        } else {
+          showBanner(
+            'warning',
+            'Réponse reçue sans identifiant explicite',
+            `Réponse brute : <code class="font-mono">${escapeHtml(textBody)}</code>. Saisissez manuellement l’identifiant si nécessaire.`
+          );
+        }
+      } catch (err) {
+        if (!silentError) {
+          showBanner(
+            'error',
+            'Échec de la commande API DPClim',
+            `${escapeHtml(err.message)}. Les données locales/CSV restent disponibles sans interruption.`
+          );
+        }
+      } finally {
+        els.btnOrderDaily.disabled = false;
+      }
+    }
+
+    /**
+     * Exporte les résultats calculés (sur la période filtrée) au format CSV téléchargeable
+     */
+    function exportCalculatedCsv() {
+      if (state.computedRows.length === 0) return;
+
+      const station = state.stationId || '42253001';
+      const header = ['STATION', 'DATE', 'T_BASE_C', 'TN_C', 'TX_C', 'REGIME_COSTIC', 'DJU', 'DJU_CUMULE'].join(';');
+      const lines = state.computedRows.map((r) =>
+        [
+          station,
+          r.date,
+          state.baseTemp.toFixed(1).replace('.', ','),
+          r.tn.toFixed(1).replace('.', ','),
+          r.tx.toFixed(1).replace('.', ','),
+          `"${r.regime}"`,
+          r.dju.toFixed(2).replace('.', ','),
+          r.cumDju.toFixed(2).replace('.', ','),
+        ].join(';')
+      );
+
+      const csvContent = '\uFEFF' + [header, ...lines].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `dju_costic_${station}_${state.dateStart}_${state.dateEnd}_base${state.baseTemp}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    /**
+     * Synchronise l'icône œil et le type d'input pour Afficher / Masquer la clé API
+     */
+    function setApiKeyVisibility(visible) {
+      els.apiKeyInput.type = visible ? 'text' : 'password';
+      els.btnToggleApiKey.setAttribute('aria-pressed', visible ? 'true' : 'false');
+      els.btnToggleApiKey.title = visible ? 'Masquer la clé API' : 'Afficher la clé API';
+      if (els.eyeOpenIcon && els.eyeClosedIcon) {
+        els.eyeOpenIcon.classList.toggle('hidden', visible);
+        els.eyeClosedIcon.classList.toggle('hidden', !visible);
+      }
+    }
+
+    /**
+     * Initialisation des écouteurs d'événements
+     */
+    function bindEvents() {
+      if (els.btnCloseBanner) {
+        els.btnCloseBanner.addEventListener('click', hideBanner);
+      }
+
+      // Profil utilisateur (identifiant ou e-mail)
+      if (els.userProfileSelect) {
+        els.userProfileSelect.addEventListener('change', (e) => {
+          const selected = e.target.value;
+          if (selected) {
+            loadUserProfile(selected, { applyPrefs: true, silent: false });
+          }
+        });
+      }
+
+      if (els.userProfileIdInput) {
+        els.userProfileIdInput.addEventListener('change', (e) => {
+          const val = e.target.value.trim();
+          if (!val) {
+            updateApiKeyStatusUi('', null);
+            return;
+          }
+          const loaded = loadUserProfile(val, { applyPrefs: true, silent: true });
+          if (!loaded && els.apiKeyInput && els.apiKeyInput.value.trim()) {
+            saveApiKeyWithValidity(els.apiKeyInput.value.trim(), { renewOnly: false, notify: false, userIdOverride: val });
+          } else if (!loaded) {
+            updateApiKeyStatusUi('', null);
+          }
+        });
+      }
+
+      if (els.btnSaveUserProfile) {
+        els.btnSaveUserProfile.addEventListener('click', () => {
+          const userId = els.userProfileIdInput ? els.userProfileIdInput.value.trim() : '';
+          const keyVal = els.apiKeyInput ? els.apiKeyInput.value.trim() : '';
+          if (!userId) {
+            showBanner(
+              'warning',
+              'Identifiant ou e-mail manquant',
+              'Saisissez un identifiant ou une adresse e-mail avant d’enregistrer le profil.'
+            );
+            if (els.userProfileIdInput) els.userProfileIdInput.focus();
+            return;
+          }
+          saveApiKeyWithValidity(keyVal, { renewOnly: false, notify: true, userIdOverride: userId });
+          savePreferences();
+        });
+      }
+
+      if (els.btnDeleteUserProfile) {
+        els.btnDeleteUserProfile.addEventListener('click', deleteCurrentUserProfile);
+      }
+
+      // Département & sélection station
+      els.deptCodeInput.addEventListener('change', (e) => {
+        state.deptCode = e.target.value.trim();
+        savePreferences();
+      });
+      els.btnLoadStations.addEventListener('click', loadStationsForDepartment);
+
+      els.stationSelect.addEventListener('change', (e) => {
+        applyStationId(e.target.value, { sourceLabel: 'Liste API', autoFetchApi: true, forceSampleRefresh: true });
+      });
+
+      els.stationId.addEventListener('change', (e) => {
+        applyStationId(e.target.value, { sourceLabel: 'Saisie manuelle', autoFetchApi: true, forceSampleRefresh: true });
+      });
+
+      els.stationId.addEventListener('input', (e) => {
+        const val = e.target.value.trim();
+        if (/^\d{8}$/.test(val) && val !== state.stationId) {
+          applyStationId(val, { sourceLabel: 'Saisie 8 chiffres', autoFetchApi: false, forceSampleRefresh: true });
+        }
+      });
+
+      els.btnSyncStation.addEventListener('click', () => {
+        const manualId = els.stationId.value.trim() || els.stationSelect.value;
+        applyStationId(manualId, { sourceLabel: 'Synchronisation manuelle', autoFetchApi: false, forceSampleRefresh: true });
+        if (els.apiKeyInput.value.trim()) {
+          orderDailyExport({ silentError: false });
+        }
+      });
+
+      // Filtrage dynamique immédiat sur date de début et date de fin
+      els.dateStart.addEventListener('change', (e) => {
+        state.dateStart = e.target.value;
+        savePreferences();
+        recalculateAll();
+      });
+
+      els.dateEnd.addEventListener('change', (e) => {
+        state.dateEnd = e.target.value;
+        savePreferences();
+        recalculateAll();
+      });
+
+      els.btnResetEndToday.addEventListener('click', () => {
+        const todayIso = getLocalTodayIso();
+        state.dateEnd = todayIso;
+        els.dateEnd.value = todayIso;
+        savePreferences();
+        recalculateAll();
+      });
+
+      // Recalcul dynamique dès modification de la température de base
+      els.baseTempInput.addEventListener('input', (e) => handleBaseTempChange(e.target.value));
+      els.baseTempRange.addEventListener('input', (e) => handleBaseTempChange(e.target.value));
+
+      // Affichage / masquage (œil) / effacement / renouvellement + sauvegarde automatique clé API par utilisateur
+      if (els.btnToggleApiKey && els.apiKeyInput) {
+        els.btnToggleApiKey.addEventListener('click', () => {
+          const isCurrentlyVisible = els.apiKeyInput.type === 'text';
+          setApiKeyVisibility(!isCurrentlyVisible);
+        });
+      }
+
+      if (els.apiKeyInput) {
+        els.apiKeyInput.addEventListener('input', () => {
+          const val = els.apiKeyInput.value.trim();
+          const userId = els.userProfileIdInput ? els.userProfileIdInput.value.trim() : '';
+          if (userId) {
+            if (val) {
+              const meta = saveApiKeyWithValidity(val, { renewOnly: false, notify: false, userIdOverride: userId });
+              updateApiKeyStatusUi(val, meta);
+            } else {
+              clearApiKeyStorage();
+            }
+          } else {
+            updateApiKeyStatusUi(val, null);
+          }
+        });
+      }
+
+      if (els.btnRenewApiKey) {
+        els.btnRenewApiKey.addEventListener('click', handleRenewOrUpdateApiKey);
+      }
+
+      if (els.btnClearApiKey) {
+        els.btnClearApiKey.addEventListener('click', () => {
+          if (els.apiKeyInput) els.apiKeyInput.value = '';
+          clearApiKeyStorage();
+        });
+      }
+
+      els.orderIdInput.addEventListener('change', () => {
+        savePreferences();
+      });
+
+      // Actions API DPClim & polling
+      els.btnOrderDaily.addEventListener('click', orderDailyExport);
+      els.btnFetchOrderFile.addEventListener('click', () => {
+        startOrderPolling(els.orderIdInput.value.trim());
+      });
+      els.btnStopPolling.addEventListener('click', () => {
+        stopPolling('Polling interrompu manuellement.');
+      });
+
+      // Import fichier CSV
+      els.csvFileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          try {
+            const text = String(evt.target?.result || '');
+            els.csvPasteArea.value = text.slice(0, 2000);
+            state.rawRecords = parseCsvText(text);
+            state.dataSourceLabel = `CSV (${file.name})`;
+            recalculateAll();
+            showBanner('success', 'Fichier CSV importé', `${state.rawRecords.length} journées chargées depuis <strong>${escapeHtml(file.name)}</strong> (filtrage appliqué sur [${state.dateStart} ; ${state.dateEnd}]).`);
+          } catch (err) {
+            showBanner('error', 'Erreur de lecture CSV', escapeHtml(err.message));
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      // Analyse CSV collé
+      els.btnParsePastedCsv.addEventListener('click', () => {
+        try {
+          state.rawRecords = parseCsvText(els.csvPasteArea.value);
+          state.dataSourceLabel = 'CSV collé';
+          recalculateAll();
+          showBanner('success', 'CSV analysé', `${state.rawRecords.length} journées prises en compte (filtrage appliqué sur [${state.dateStart} ; ${state.dateEnd}]).`);
+        } catch (err) {
+          showBanner('error', 'CSV invalide', escapeHtml(err.message));
+        }
+      });
+
+      // Bouton exemple Riorges
+      els.btnLoadSample.addEventListener('click', () => {
+        state.rawRecords = generateRiorgesSampleData(state.stationId);
+        state.dataSourceLabel = `Exemple Riorges (${state.stationId})`;
+        recalculateAll();
+        showBanner(
+          'info',
+          'Jeu d’exemple Riorges chargé',
+          `${state.rawRecords.length} journées disponibles en mémoire (${state.rawRecords[0]?.date} → ${state.rawRecords[state.rawRecords.length - 1]?.date}), filtrées sur <strong>${escapeHtml(state.dateStart)} → ${escapeHtml(state.dateEnd)}</strong> (${state.computedRows.length} jours retenus).`
+        );
+      });
+
+      // Export CSV des résultats
+      els.btnExportCsv.addEventListener('click', exportCalculatedCsv);
+
+      // Onglets de vue graphique
+      const setChartMode = (mode) => {
+        state.chartMode = mode;
+        const isDju = mode === 'dju';
+        els.tabChartDju.className = isDju
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-brand-600 shadow-sm transition cursor-pointer'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        els.tabChartTemps.className = !isDju
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-brand-600 shadow-sm transition cursor-pointer'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        renderChart();
+      };
+
+      els.tabChartDju.addEventListener('click', () => setChartMode('dju'));
+      els.tabChartTemps.addEventListener('click', () => setChartMode('temps'));
+    }
+
+    /**
+     * Démarrage de l'application : restaure les préférences et le profil utilisateur,
+     * puis charge toujours les données d'exemple locales afin d'afficher immédiatement
+     * les DJU même sans clé API ou hors connexion.
+     */
+    (function initApp() {
+      const todayIso = getLocalTodayIso();
+      state.dateEnd = todayIso;
+      state.dateStart = getOffsetLocalDateIso(-45);
+
+      try {
+        const savedPrefsRaw = localStorage.getItem(STORAGE_KEYS.prefs);
+        if (savedPrefsRaw) {
+          const p = JSON.parse(savedPrefsRaw);
+          if (p.deptCode) state.deptCode = String(p.deptCode);
+          if (p.stationId) state.stationId = String(p.stationId);
+          if (typeof p.baseTemp === 'number' && !Number.isNaN(p.baseTemp)) {
+            state.baseTemp = p.baseTemp;
+          }
+          if (p.dateStart) state.dateStart = p.dateStart;
+          if (p.dateEnd) state.dateEnd = p.dateEnd;
+          if (p.orderId && els.orderIdInput) els.orderIdInput.value = p.orderId;
+        }
+      } catch (_) {}
+
+      els.deptCodeInput.value = state.deptCode;
+      els.stationId.value = state.stationId;
+      els.baseTempInput.value = String(state.baseTemp);
+      els.baseTempRange.value = String(Math.max(10, Math.min(22, state.baseTemp)));
+      els.baseTempBadge.textContent = `${formatFr(state.baseTemp, 1)} °C`;
+      els.dateStart.value = state.dateStart;
+      els.dateEnd.value = state.dateEnd;
+
+      // Restaure la liste des profils utilisateurs et le dernier profil actif
+      let activeUser = '';
+      try {
+        activeUser = normalizeUserId(localStorage.getItem(STORAGE_KEYS.activeUser) || '');
+      } catch (_) {}
+
+      const profiles = readUserProfiles();
+      const targetUser = activeUser && profiles[activeUser]
+        ? activeUser
+        : Object.keys(profiles)[0] || '';
+
+      refreshUserProfileSelect(targetUser);
+
+      if (targetUser && profiles[targetUser]) {
+        const prof = profiles[targetUser];
+        els.userProfileIdInput.value = prof.label || targetUser;
+        els.apiKeyInput.value = prof.apiKey || '';
+        const meta = prof.apiKey && typeof prof.expiresAt === 'number'
+          ? {
+              createdAt: prof.createdAt || Date.now(),
+              expiresAt: prof.expiresAt,
+              validitySeconds: prof.validitySeconds || API_KEY_VALIDITY_SECONDS,
+              renewedAt: prof.renewedAt || null,
+            }
+          : null;
+        updateApiKeyStatusUi(prof.apiKey || '', meta);
+      } else {
+        updateApiKeyStatusUi('', null);
+      }
+
+      bindEvents();
+
+      // Toujours charger les données de démonstration locales au démarrage pour un affichage immédiat et fiable
+      state.rawRecords = generateRiorgesSampleData(state.stationId);
+      state.dataSourceLabel = `Exemple station ${state.stationId}`;
+      recalculateAll();
+    })();
+  </script>
+</body>
+</html>
