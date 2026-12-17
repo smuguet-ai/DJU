@@ -687,7 +687,7 @@
         </div>
 
         <div class="field">
-          <label for="endDateInput">Date de fin (aujourd'hui par défaut)</label>
+          <label for="endDateInput">Date de fin (veille par défaut)</label>
           <input type="date" id="endDateInput" />
         </div>
 
@@ -701,7 +701,7 @@
         <span>Périodes rapides :</span>
         <button type="button" class="chip" data-period="30d">30 derniers jours</button>
         <button type="button" class="chip" data-period="month">Mois en cours</button>
-        <button type="button" class="chip" data-period="season">Saison de chauffe (1er oct. → aujourd'hui)</button>
+        <button type="button" class="chip" data-period="season">Saison de chauffe (1er oct. → veille)</button>
         <button type="button" class="chip" data-period="year">Année civile en cours</button>
       </div>
     </section>
@@ -942,8 +942,14 @@
         return `${y}-${m}-${d}`;
       }
 
-      function todayISO() {
-        return formatDateISO(new Date());
+      function getYesterdayDate() {
+        const d = new Date();
+        d.setDate(d.getDate() - 1);
+        return d;
+      }
+
+      function yesterdayISO() {
+        return formatDateISO(getYesterdayDate());
       }
 
       function formatDateFR(isoStr) {
@@ -970,10 +976,10 @@
       }
 
       function getDefaultStartDate() {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = now.getMonth() + 1;
-        // Saison de chauffe en cours (1er octobre) ou 30 jours si tout début octobre
+        const ref = getYesterdayDate();
+        const year = ref.getFullYear();
+        const month = ref.getMonth() + 1;
+        // Saison de chauffe en cours (1er octobre) ou début d'année civile
         if (month >= 10) {
           return `${year}-10-01`;
         }
@@ -2013,25 +2019,25 @@
         // Bouton Actualiser manuel (facultatif)
         els.refreshNowBtn.addEventListener("click", () => scheduleAutoSync(true));
 
-        // Périodes rapides
+        // Périodes rapides (bornées à la veille J-1, dernier jour complet disponible)
         document.querySelectorAll(".chip[data-period]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const type = btn.getAttribute("data-period");
-            const now = new Date();
-            const endStr = formatDateISO(now);
+            const ref = getYesterdayDate();
+            const endStr = formatDateISO(ref);
             let startStr = endStr;
 
             if (type === "30d") {
-              const d = new Date(now);
-              d.setDate(d.getDate() - 30);
+              const d = new Date(ref);
+              d.setDate(d.getDate() - 29);
               startStr = formatDateISO(d);
             } else if (type === "month") {
-              startStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+              startStr = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, "0")}-01`;
             } else if (type === "season") {
-              const y = now.getMonth() + 1 >= 10 ? now.getFullYear() : now.getFullYear() - 1;
+              const y = ref.getMonth() + 1 >= 10 ? ref.getFullYear() : ref.getFullYear() - 1;
               startStr = `${y}-10-01`;
             } else if (type === "year") {
-              startStr = `${now.getFullYear()}-01-01`;
+              startStr = `${ref.getFullYear()}-01-01`;
             }
 
             els.startDateInput.value = startStr;
@@ -2108,8 +2114,8 @@
         els.departmentSelect.value = dept;
         els.baseTempInput.value = prefs.baseTemp || 18;
 
-        // 3. Dates par défaut (fin = aujourd'hui)
-        els.endDateInput.value = todayISO();
+        // 3. Dates par défaut (fin = veille J-1, dernier jour complet disponible)
+        els.endDateInput.value = yesterdayISO();
         els.startDateInput.value = getDefaultStartDate();
 
         // 4. Écouteurs & Stations
