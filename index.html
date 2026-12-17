@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Calculateur DJU COSTIC — API Météo-France DPClim</title>
+  <title>Calculateur DJU — Méthode COSTIC — API Météo-France DPClim</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     :root {
@@ -641,6 +641,14 @@
         </div>
 
         <div class="field">
+          <label for="apiCreatedAtInput">Date de création / génération</label>
+          <input
+            type="date"
+            id="apiCreatedAtInput"
+          />
+        </div>
+
+        <div class="field">
           <label for="apiValiditySecondsInput">Durée de validité (secondes)</label>
           <input
             type="number"
@@ -909,6 +917,7 @@
         userProfileSelect: document.getElementById("userProfileSelect"),
         userIdentifierInput: document.getElementById("userIdentifierInput"),
         apiKeyInput: document.getElementById("apiKeyInput"),
+        apiCreatedAtInput: document.getElementById("apiCreatedAtInput"),
         apiValiditySecondsInput: document.getElementById("apiValiditySecondsInput"),
         toggleApiKeyBtn: document.getElementById("toggleApiKeyBtn"),
         eyeIconShow: document.getElementById("eyeIconShow"),
@@ -1050,6 +1059,36 @@
         return DEFAULT_KEY_VALIDITY_SECONDS;
       }
 
+      function parseCreatedDateToTimestamp(isoDateStr) {
+        if (!isoDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoDateStr)) return null;
+        const [y, m, d] = isoDateStr.split("-").map((n) => parseInt(n, 10));
+        const dt = new Date(y, m - 1, d, 0, 0, 0, 0);
+        return Number.isNaN(dt.getTime()) ? null : dt.getTime();
+      }
+
+      function getConfiguredCreatedTimestamp() {
+        const fromInput = els.apiCreatedAtInput ? parseCreatedDateToTimestamp(els.apiCreatedAtInput.value) : null;
+        if (fromInput !== null) return fromInput;
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        return todayStart.getTime();
+      }
+
+      function formatDurationSummary(secondsLeft) {
+        if (secondsLeft <= 0) return "0 j";
+        const totalDays = Math.floor(secondsLeft / 86400);
+        const years = Math.floor(totalDays / 365);
+        const remDays = totalDays % 365;
+        if (years > 0) {
+          return `${years} an${years > 1 ? "s" : ""} et ${remDays} j (${totalDays.toLocaleString("fr-FR")} j)`;
+        }
+        if (totalDays > 0) {
+          return `${totalDays.toLocaleString("fr-FR")} j`;
+        }
+        const hours = Math.max(1, Math.ceil(secondsLeft / 3600));
+        return `${hours} h`;
+      }
+
       function formatDateTimeFR(ts) {
         if (!ts || Number.isNaN(ts)) return "—";
         const d = new Date(ts);
@@ -1060,25 +1099,35 @@
 
       function getProfileValidity(profile) {
         if (!profile || !profile.apiKey) {
-          return { status: "missing", daysLeft: 0, secondsLeft: 0, validitySeconds: getConfiguredValiditySeconds(), expiresAt: null };
+          return {
+            status: "missing",
+            daysLeft: 0,
+            secondsLeft: 0,
+            validitySeconds: getConfiguredValiditySeconds(),
+            createdAt: getConfiguredCreatedTimestamp(),
+            expiresAt: null
+          };
         }
         const validitySeconds =
           typeof profile.validitySeconds === "number" && profile.validitySeconds > 0
             ? profile.validitySeconds
             : getConfiguredValiditySeconds();
-        const savedAt = profile.savedAt || Date.now();
-        const expiresAt = profile.expiresAt || (savedAt + validitySeconds * 1000);
+        const createdAt =
+          typeof profile.createdAt === "number" && !Number.isNaN(profile.createdAt)
+            ? profile.createdAt
+            : (profile.savedAt || Date.now());
+        const expiresAt = createdAt + validitySeconds * 1000;
         const diffMs = expiresAt - Date.now();
         const secondsLeft = Math.max(0, Math.floor(diffMs / 1000));
         const daysLeft = Math.ceil(diffMs / MS_PER_DAY);
 
         if (diffMs <= 0) {
-          return { status: "expired", daysLeft: 0, secondsLeft: 0, validitySeconds, expiresAt };
+          return { status: "expired", daysLeft: 0, secondsLeft: 0, validitySeconds, createdAt, expiresAt };
         }
         if (daysLeft <= 15) {
-          return { status: "expiring", daysLeft, secondsLeft, validitySeconds, expiresAt };
+          return { status: "expiring", daysLeft, secondsLeft, validitySeconds, createdAt, expiresAt };
         }
-        return { status: "valid", daysLeft, secondsLeft, validitySeconds, expiresAt };
+        return { status: "valid", daysLeft, secondsLeft, validitySeconds, createdAt, expiresAt };
       }
 
       function refreshProfileUI() {
@@ -1097,17 +1146,21 @@
         if (state.activeProfileId && state.profiles[state.activeProfileId]) {
           els.userProfileSelect.value = state.activeProfileId;
           const profile = state.profiles[state.activeProfileId];
+          const v = getProfileValidity(profile);
           els.userIdentifierInput.value = profile.id;
           els.apiKeyInput.value = profile.apiKey;
+          if (els.apiCreatedAtInput) {
+            els.apiCreatedAtInput.value = formatDateISO(new Date(v.createdAt));
+          }
           if (els.apiValiditySecondsInput) {
-            els.apiValiditySecondsInput.value =
-              typeof profile.validitySeconds === "number" && profile.validitySeconds > 0
-                ? profile.validitySeconds
-                : DEFAULT_KEY_VALIDITY_SECONDS;
+            els.apiValiditySecondsInput.value = v.validitySeconds;
           }
           updateApiValidityUI(profile);
         } else {
           els.userProfileSelect.value = "";
+          if (els.apiCreatedAtInput && !els.apiCreatedAtInput.value) {
+            els.apiCreatedAtInput.value = formatDateISO(new Date());
+          }
           if (els.apiValiditySecondsInput && !els.apiValiditySecondsInput.value) {
             els.apiValiditySecondsInput.value = DEFAULT_KEY_VALIDITY_SECONDS;
           }
@@ -1125,27 +1178,28 @@
           badge.className = "pill pill-warning";
           badge.textContent = "Aucune clé enregistrée";
           meta.innerHTML =
-            `<span>Renseignez votre identifiant/e-mail, votre clé API DPClim et la durée en secondes (défaut : <code>${DEFAULT_KEY_VALIDITY_SECONDS.toLocaleString("fr-FR")}</code> s), puis cliquez sur <strong>Enregistrer / Renouveler</strong> pour calculer la date limite.</span>`;
+            `<span>Renseignez votre identifiant/e-mail, votre clé API DPClim, la <strong>date de création</strong> de la clé et sa durée en secondes (défaut : <code>${DEFAULT_KEY_VALIDITY_SECONDS.toLocaleString("fr-FR")}</code> s), puis cliquez sur <strong>Enregistrer / Renouveler</strong>.</span>`;
           return;
         }
 
         const expDateStr = formatDateFR(formatDateISO(new Date(v.expiresAt)));
         const expDateTimeStr = formatDateTimeFR(v.expiresAt);
-        const savedStr = formatDateTimeFR(profile.savedAt);
+        const createdDateStr = formatDateFR(formatDateISO(new Date(v.createdAt)));
         const secLabel = v.validitySeconds.toLocaleString("fr-FR");
+        const remLabel = formatDurationSummary(v.secondsLeft);
 
         if (v.status === "expired") {
           badge.className = "pill pill-danger";
-          badge.textContent = `Date limite dépassée (${expDateStr})`;
-          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> • Durée : <code>${secLabel}</code> s • Enregistrée le ${savedStr} • <strong>Date limite : ${expDateTimeStr}</strong>.</span>`;
+          badge.textContent = `Expirée le ${expDateStr} (0 j restant)`;
+          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> • Créée le <strong>${createdDateStr}</strong> • Durée : <code>${secLabel}</code> s • <strong>Date limite : ${expDateTimeStr}</strong> • Restant : <strong>0 j</strong>.</span>`;
         } else if (v.status === "expiring") {
           badge.className = "pill pill-warning";
-          badge.textContent = `Expire dans ${v.daysLeft} j — Limite : ${expDateStr}`;
-          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> • Durée : <code>${secLabel}</code> s • Enregistrée le ${savedStr} • <strong>Date limite : ${expDateTimeStr}</strong>.</span>`;
+          badge.textContent = `Limite : ${expDateStr} (${remLabel} restants)`;
+          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> • Créée le <strong>${createdDateStr}</strong> • Durée : <code>${secLabel}</code> s • <strong>Date limite : ${expDateTimeStr}</strong> • Restant : <strong>${remLabel}</strong>.</span>`;
         } else {
           badge.className = "pill pill-success";
-          badge.textContent = `Date limite : ${expDateStr} (${v.daysLeft} j restants)`;
-          meta.innerHTML = `<span>Profil actif : <strong>${escapeHtml(profile.id)}</strong> • Durée renseignée : <code>${secLabel}</code> s • Enregistrée le ${savedStr} • <strong>Date limite : ${expDateTimeStr}</strong>.</span>`;
+          badge.textContent = `Limite : ${expDateStr} (${remLabel} restants)`;
+          meta.innerHTML = `<span>Profil actif : <strong>${escapeHtml(profile.id)}</strong> • Créée le <strong>${createdDateStr}</strong> • Durée : <code>${secLabel}</code> s • <strong>Date limite : ${expDateTimeStr}</strong> • Restant : <strong>${remLabel}</strong>.</span>`;
         }
       }
 
@@ -1980,18 +2034,22 @@
           state.activeProfileId = selectedId;
           if (selectedId && state.profiles[selectedId]) {
             const p = state.profiles[selectedId];
+            const v = getProfileValidity(p);
             els.userIdentifierInput.value = p.id;
             els.apiKeyInput.value = p.apiKey;
+            if (els.apiCreatedAtInput) {
+              els.apiCreatedAtInput.value = formatDateISO(new Date(v.createdAt));
+            }
             if (els.apiValiditySecondsInput) {
-              els.apiValiditySecondsInput.value =
-                typeof p.validitySeconds === "number" && p.validitySeconds > 0
-                  ? p.validitySeconds
-                  : DEFAULT_KEY_VALIDITY_SECONDS;
+              els.apiValiditySecondsInput.value = v.validitySeconds;
             }
             updateApiValidityUI(p);
           } else {
             els.userIdentifierInput.value = "";
             els.apiKeyInput.value = "";
+            if (els.apiCreatedAtInput) {
+              els.apiCreatedAtInput.value = formatDateISO(new Date());
+            }
             if (els.apiValiditySecondsInput) {
               els.apiValiditySecondsInput.value = DEFAULT_KEY_VALIDITY_SECONDS;
             }
@@ -2002,10 +2060,12 @@
           scheduleAutoSync(true);
         });
 
-        // Enregistrer / Renouveler la clé API avec durée manuelle en secondes
+        // Enregistrer / Renouveler la clé API avec date de création et durée manuelle en secondes
         els.saveProfileBtn.addEventListener("click", async () => {
           const id = els.userIdentifierInput.value.trim();
           const apiKey = els.apiKeyInput.value.trim();
+          const createdIso = els.apiCreatedAtInput ? els.apiCreatedAtInput.value : "";
+          const createdAt = parseCreatedDateToTimestamp(createdIso);
           const rawSeconds = els.apiValiditySecondsInput ? parseFloat(els.apiValiditySecondsInput.value) : NaN;
 
           if (!id) {
@@ -2018,6 +2078,11 @@
             els.apiKeyInput.focus();
             return;
           }
+          if (createdAt === null) {
+            setStatus("warning", "Veuillez renseigner la date de création / génération de la clé API.", false);
+            if (els.apiCreatedAtInput) els.apiCreatedAtInput.focus();
+            return;
+          }
           if (Number.isNaN(rawSeconds) || rawSeconds <= 0) {
             setStatus("warning", "Veuillez renseigner une durée de validité positive en secondes (ex. 94672800).", false);
             if (els.apiValiditySecondsInput) els.apiValiditySecondsInput.focus();
@@ -2026,11 +2091,13 @@
 
           const validitySeconds = Math.round(rawSeconds);
           const now = Date.now();
-          const expiresAt = now + validitySeconds * 1000;
+          const expiresAt = createdAt + validitySeconds * 1000;
+          const secondsLeft = Math.max(0, Math.floor((expiresAt - now) / 1000));
 
           state.profiles[id] = {
             id,
             apiKey,
+            createdAt,
             validitySeconds,
             savedAt: now,
             expiresAt
@@ -2041,7 +2108,7 @@
 
           setStatus(
             "success",
-            `Profil « ${id} » enregistré : validité de ${validitySeconds.toLocaleString("fr-FR")} s, date limite fixée au ${formatDateTimeFR(expiresAt)}.`,
+            `Profil « ${id} » enregistré : créée le ${formatDateFR(createdIso)} (+ ${validitySeconds.toLocaleString("fr-FR")} s) → date limite : ${formatDateTimeFR(expiresAt)} (${formatDurationSummary(secondsLeft)} restants).`,
             false
           );
 
@@ -2185,6 +2252,11 @@
         const preferredStation = prefs.stationId || "42253001";
         els.departmentSelect.value = dept;
         els.baseTempInput.value = prefs.baseTemp || 18;
+
+        // 2b. Date de création de la clé par défaut (aujourd'hui si non renseignée)
+        if (els.apiCreatedAtInput && !els.apiCreatedAtInput.value) {
+          els.apiCreatedAtInput.value = formatDateISO(new Date());
+        }
 
         // 3. Dates par défaut (fin = veille J-1, dernier jour complet disponible)
         els.endDateInput.value = yesterdayISO();
