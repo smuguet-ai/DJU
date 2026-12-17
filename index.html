@@ -1,727 +1,2129 @@
-<!-- ... existing code ... -->
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span id="periodStatusBadge" class="inline-flex items-center px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-700">
-              Filtrage actif sur [date début ; date fin]
-            </span>
-            <button
-              type="button"
-              id="btnResetEndToday"
-              class="text-brand-600 hover:underline font-medium cursor-pointer"
-            >
-              Définir date de fin à aujourd'hui
-            </button>
-          </div>
-          <p id="autoSyncStatusText" class="text-xs text-slate-500">
-            Actualisation automatique active au changement de station ou de dates (sans écraser les résultats en cours d'affichage).
-          </p>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulateur DJU COSTIC — API Météo-France DPClim</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-soft: #eff6ff;
+      --accent: #ea580c;
+      --accent-soft: #fff7ed;
+      --success: #15803d;
+      --success-soft: #f0fdf4;
+      --warning: #b45309;
+      --warning-soft: #fffbeb;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+
+    /* Header */
+    .app-header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      border-radius: var(--radius);
+      padding: 24px 28px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .app-header h1 {
+      margin: 0 0 6px;
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .app-header p {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 0.94rem;
+    }
+
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .pill-light {
+      background: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .pill-success {
+      background: var(--success-soft);
+      color: var(--success);
+      border: 1px solid #bbf7d0;
+    }
+
+    .pill-warning {
+      background: var(--warning-soft);
+      color: var(--warning);
+      border: 1px solid #fde68a;
+    }
+
+    .pill-danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid #fecaca;
+    }
+
+    .pill-info {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid #bfdbfe;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Forms & Grid */
+    .grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .grid-api {
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      align-items: end;
+    }
+
+    .grid-params {
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      align-items: end;
+    }
+
+    .grid-kpi {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="date"],
+    select {
+      width: 100%;
+      height: 40px;
+      padding: 8px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      color: var(--text);
+      background: #ffffff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    input:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+    }
+
+    .input-group {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-group input {
+      padding-right: 42px;
+    }
+
+    .icon-btn {
+      position: absolute;
+      right: 6px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 6px;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+
+    /* Buttons */
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      height: 40px;
+      padding: 0 15px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn-sm {
+      height: 33px;
+      padding: 0 11px;
+      font-size: 0.8rem;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border-color: #cbd5e1;
+    }
+
+    .btn-secondary:hover {
+      background: #e2e8f0;
+    }
+
+    .btn-danger-outline {
+      background: #ffffff;
+      color: var(--danger);
+      border-color: #fecaca;
+    }
+
+    .btn-danger-outline:hover {
+      background: var(--danger-soft);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* Quick period chips */
+    .quick-periods {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+      align-items: center;
+    }
+
+    .quick-periods span {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .chip {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .chip:hover {
+      background: var(--primary-soft);
+      border-color: #93c5fd;
+      color: var(--primary);
+    }
+
+    /* Status banner */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .status-bar.loading {
+      background: var(--primary-soft);
+      border-color: #bfdbfe;
+      color: #1e3a8a;
+    }
+
+    .status-bar.success {
+      background: var(--success-soft);
+      border-color: #bbf7d0;
+      color: var(--success);
+    }
+
+    .status-bar.warning {
+      background: var(--warning-soft);
+      border-color: #fde68a;
+      color: var(--warning);
+    }
+
+    .status-bar.error {
+      background: var(--danger-soft);
+      border-color: #fecaca;
+      color: var(--danger);
+    }
+
+    .status-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border: 2.5px solid rgba(29, 78, 216, 0.25);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Results wrapper when refreshing */
+    .results-zone {
+      transition: opacity 0.2s ease;
+    }
+
+    .results-zone.is-updating {
+      opacity: 0.62;
+    }
+
+    /* KPI cards */
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .kpi-card.highlight {
+      background: linear-gradient(135deg, #fff7ed 0%, #ffffff 100%);
+      border-color: #fed7aa;
+    }
+
+    .kpi-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-size: 1.85rem;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-card.highlight .kpi-value {
+      color: var(--accent);
+    }
+
+    .kpi-sub {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Chart */
+    .chart-wrap {
+      position: relative;
+      height: 360px;
+      width: 100%;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 440px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-weight: 700;
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      z-index: 1;
+    }
+
+    tbody td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      white-space: nowrap;
+    }
+
+    tbody tr:hover {
+      background: #f8fafc;
+    }
+
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dju-cell {
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    /* Tabs */
+    .tabs {
+      display: inline-flex;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Details / Formula */
+    details.formula-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    details.formula-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .formula-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+    }
+
+    .formula-list li {
+      margin-bottom: 4px;
+    }
+
+    .meta-line {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @media (max-width: 640px) {
+      .app-header {
+        padding: 18px;
+      }
+      .app-header h1 {
+        font-size: 1.3rem;
+      }
+      .chart-wrap {
+        height: 290px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- EN-TÊTE -->
+    <header class="app-header">
+      <div>
+        <h1>Simulateur DJU — Méthode COSTIC</h1>
+        <p>Calcul des Degrés-Jours Unifiés (Professionnels de l'énergie) via l'API Météo-France DPClim</p>
+      </div>
+      <div class="header-badges">
+        <span class="pill pill-light" id="dataModeBadge">Mode démonstration</span>
+        <span class="pill pill-light" id="activeStationBadge">Station 42253001</span>
+      </div>
+    </header>
+
+    <!-- 1. CONFIGURATION API MÉTÉO-FRANCE & PROFILS (TOUT EN HAUT) -->
+    <section class="card" aria-label="Configuration API Météo-France">
+      <div class="card-header">
+        <h2 class="card-title">Clé API Météo-France (DPClim) &amp; Profil utilisateur</h2>
+        <div id="apiValidityBadge" class="pill pill-warning">Aucune clé enregistrée</div>
+      </div>
+
+      <div class="grid grid-api">
+        <div class="field">
+          <label for="userProfileSelect">Profil enregistré</label>
+          <select id="userProfileSelect">
+            <option value="">— Nouveau profil —</option>
+          </select>
         </div>
 
-        <!-- Carte 2 : Import CSV manuel ou collage -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
-<!-- ... existing code ... -->
-      chartMode: 'dju',       // 'dju' ou 'temps'
-      chartInstance: null,    // Instance Chart.js
-      pollingTimer: null,     // Identifiant setInterval pour le polling DPClim
-      pollingTimeout: null,   // Identifiant setTimeout pour le prochain cycle de polling
-      pollingAttempts: 0,     // Compteur de tentatives de polling
-      pollingActive: false,   // Indique si un polling est en cours
-      activeOrderId: '',      // Identifiant de la commande DPClim courante
-      requestGeneration: 0,   // Jeton incrémental pour ignorer les réponses obsolètes
-      autoSyncTimer: null,    // Timer anti-rebond (~400ms) pour station/dates
-      dataSourceLabel: 'Exemple Riorges (42253001)',
-    };
-// ... existing code ... -->
-      btnClearApiKey: document.getElementById('btnClearApiKey'),
-      btnRenewApiKey: document.getElementById('btnRenewApiKey'),
-      apiKeyStorageStatus: document.getElementById('apiKeyStorageStatus'),
-      apiKeyExpiryBadge: document.getElementById('apiKeyExpiryBadge'),
-      apiKeyDatesMeta: document.getElementById('apiKeyDatesMeta'),
-      autoSyncStatusText: document.getElementById('autoSyncStatusText'),
-      csvFileInput: document.getElementById('csvFileInput'),
-// ... existing code ... -->
-        const prefs = {
-          deptCode: state.deptCode,
-          stationId: state.stationId,
-          baseTemp: state.baseTemp,
-          dateStart: state.dateStart,
-          dateEnd: state.dateEnd,
-        };
-        localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
-      } catch (_) {}
-    }
+        <div class="field">
+          <label for="userIdentifierInput">Identifiant ou adresse e-mail</label>
+          <input
+            type="text"
+            id="userIdentifierInput"
+            placeholder="ex. prenom.nom@entreprise.fr"
+            autocomplete="username"
+          />
+        </div>
 
-    /**
-     * Invalide toute requête/polling en cours et planifie une exécution automatique après ~400ms
-     * (utilisé lors d'un changement de station ou de dates pour éviter les requêtes multiples).
-     */
-    function scheduleAutoSync(options = {}) {
-      const { debounceMs = 400, forceLocalRefresh = false } = options;
+        <div class="field">
+          <label for="apiKeyInput">Clé API DPClim (valable 6 mois)</label>
+          <div class="input-group">
+            <input
+              type="password"
+              id="apiKeyInput"
+              placeholder="Collez votre clé API Météo-France"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              class="icon-btn"
+              id="toggleApiKeyBtn"
+              title="Afficher ou masquer la clé API"
+              aria-label="Afficher ou masquer la clé API"
+            >
+              <svg id="eyeIconShow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg id="eyeIconHide" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
 
-      // Annule immédiatement tout polling/requête en cours pour éviter qu'une réponse obsolète n'écrase la sélection courante
-      stopPolling(null, { keepBanner: true });
-      state.requestGeneration += 1;
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="saveProfileBtn">
+            Enregistrer / Renouveler (6 mois)
+          </button>
+          <button type="button" class="btn btn-danger-outline" id="deleteProfileBtn" title="Supprimer le profil sélectionné">
+            Supprimer
+          </button>
+        </div>
+      </div>
 
-      if (state.autoSyncTimer) {
-        clearTimeout(state.autoSyncTimer);
-        state.autoSyncTimer = null;
-      }
+      <div class="meta-line" id="apiMetaInfo">
+        <span>La clé est stockée localement dans votre navigateur (<code>localStorage</code>) pour ce profil et conservée 180 jours.</span>
+      </div>
+    </section>
 
-      if (forceLocalRefresh) {
-        const isDemoSource = !state.dataSourceLabel || state.dataSourceLabel.startsWith('Exemple');
-        if (isDemoSource || state.rawRecords.length === 0) {
-          state.rawRecords = generateRiorgesSampleData(state.stationId);
-          state.dataSourceLabel = `Exemple station ${state.stationId}`;
-        }
-        recalculateAll();
-      }
+    <!-- 2. PARAMÈTRES STATION, PÉRIODE & TEMPÉRATURE DE BASE -->
+    <section class="card" aria-label="Paramètres de calcul">
+      <div class="card-header">
+        <h2 class="card-title">Station météo, période &amp; température de base</h2>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="refreshNowBtn" title="Forcer une actualisation">
+            Actualiser
+          </button>
+          <label class="btn btn-secondary btn-sm" for="csvImportInput" style="cursor:pointer;">
+            Importer un CSV
+          </label>
+          <input type="file" id="csvImportInput" accept=".csv,.txt" class="hidden" />
+        </div>
+      </div>
 
-      state.autoSyncTimer = setTimeout(() => {
-        state.autoSyncTimer = null;
-        runAutomaticStationAndPeriodSync({ silentMissingKey: true });
-      }, debounceMs);
-    }
+      <div class="grid grid-params">
+        <div class="field">
+          <label for="departmentSelect">Département</label>
+          <select id="departmentSelect"></select>
+        </div>
 
-    /**
-     * Déclenche la récupération DPClim pour la station et la période courantes si une clé API valide est disponible.
-     * N'écrase jamais les résultats affichés pendant le chargement ou en cas d'absence de données.
-     */
-    async function runAutomaticStationAndPeriodSync(options = {}) {
-      const { silentMissingKey = true, explicitClick = false } = options;
-      const apiKey = els.apiKeyInput ? els.apiKeyInput.value.trim() : '';
-      const station = (state.stationId || (els.stationId ? els.stationId.value.trim() : '') || '').trim();
-      const dStart = state.dateStart;
-      const dEnd = state.dateEnd;
+        <div class="field" style="grid-column: span 2;">
+          <label for="stationSelect">Station Météo-France</label>
+          <select id="stationSelect"></select>
+        </div>
 
-      if (!station || !dStart || !dEnd) {
-        return;
-      }
+        <div class="field">
+          <label for="startDateInput">Date de début</label>
+          <input type="date" id="startDateInput" />
+        </div>
 
-      if (dStart > dEnd) {
-        if (els.autoSyncStatusText) {
-          els.autoSyncStatusText.textContent = 'Période invalide (date de début supérieure à la date de fin) — résultats conservés.';
-        }
-        if (explicitClick) {
-          showBanner('warning', 'Dates incohérentes', 'La date de début doit être antérieure ou égale à la date de fin. Les résultats actuels sont conservés.');
-        }
-        return;
-      }
+        <div class="field">
+          <label for="endDateInput">Date de fin (aujourd'hui par défaut)</label>
+          <input type="date" id="endDateInput" />
+        </div>
 
-      if (!apiKey) {
-        if (els.autoSyncStatusText) {
-          els.autoSyncStatusText.textContent = 'Aucune clé API configurée — affichage des données locales/chargées.';
-        }
-        if (!silentMissingKey || explicitClick) {
-          showBanner(
-            'info',
-            'Aucune donnée API disponible sans clé API',
-            'Aucune clé API Météo-France n’est renseignée. Les résultats locaux/chargés restent affichés sans interruption.'
-          );
-        }
-        return;
-      }
+        <div class="field">
+          <label for="baseTempInput">Température de base (°C)</label>
+          <input type="number" id="baseTempInput" value="18" min="5" max="30" step="0.5" />
+        </div>
+      </div>
 
-      const meta = readApiKeyMeta();
-      if (meta && typeof meta.expiresAt === 'number' && meta.expiresAt <= Date.now()) {
-        if (els.autoSyncStatusText) {
-          els.autoSyncStatusText.textContent = 'Clé API expirée — renouvellement requis pour interroger DPClim.';
-        }
-        if (!silentMissingKey || explicitClick) {
-          showBanner(
-            'warning',
-            'Clé API expirée (validité 6 mois atteinte)',
-            `Votre clé a expiré le <strong>${formatShortDateFr(meta.expiresAt)}</strong>. Les résultats actuellement affichés sont conservés.`
-          );
-        }
-        return;
-      }
+      <div class="quick-periods">
+        <span>Périodes rapides :</span>
+        <button type="button" class="chip" data-period="30d">30 derniers jours</button>
+        <button type="button" class="chip" data-period="month">Mois en cours</button>
+        <button type="button" class="chip" data-period="season">Saison de chauffe (1er oct. → aujourd'hui)</button>
+        <button type="button" class="chip" data-period="year">Année civile en cours</button>
+      </div>
+    </section>
 
-      await orderDailyExport({ silentError: silentMissingKey && !explicitClick });
-    }
-// ... existing code ...
-    /**
-     * Synchronise la sélection de station entre la liste déroulante et le champ id-station,
-     * met à jour immédiatement les DJU locaux de manière synchrone, puis lance la
-     * récupération automatique DPClim (avec anti-rebond) si demandé.
-     */
-    function applyStationId(newStationId, options = {}) {
-      const {
-        sourceLabel = '',
-        autoFetchApi = true,
-        forceSampleRefresh = true,
-        silentBanner = false,
-      } = typeof options === 'string' ? { sourceLabel: options } : options;
+    <!-- BANDEAU D'ÉTAT / CHARGEMENT ASYNCHRONE -->
+    <div id="statusBar" class="status-bar" role="status" aria-live="polite">
+      <div class="status-left">
+        <div id="statusSpinner" class="spinner hidden"></div>
+        <span id="statusMessage">Prêt. Les résultats se mettent à jour automatiquement dès qu'une station ou une date change.</span>
+      </div>
+      <span id="statusTimestamp" style="font-size:0.8rem; opacity:0.8;"></span>
+    </div>
 
-      const cleanId = String(newStationId || '').trim();
-      if (!cleanId) return;
+    <!-- ZONE DE RÉSULTATS (RESTE VISIBLE PENDANT LE CHARGEMENT) -->
+    <div id="resultsZone" class="results-zone">
+      <!-- KPI -->
+      <section class="grid grid-kpi" style="margin-bottom: 18px;">
+        <div class="kpi-card highlight">
+          <div class="kpi-label">Total DJU COSTIC</div>
+          <div class="kpi-value" id="kpiTotalDju">—</div>
+          <div class="kpi-sub" id="kpiBaseInfo">Base 18,0 °C</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Jours analysés</div>
+          <div class="kpi-value" id="kpiDaysCount">—</div>
+          <div class="kpi-sub" id="kpiHeatingDays">— jours de chauffe (DJU &gt; 0)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">DJU moyen / jour</div>
+          <div class="kpi-value" id="kpiAvgDju">—</div>
+          <div class="kpi-sub" id="kpiMaxDju">Pic journalier : —</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Températures sur la période</div>
+          <div class="kpi-value" id="kpiMeanTemp">—</div>
+          <div class="kpi-sub" id="kpiMinMaxTemp">Min Tn : — | Max Tx : —</div>
+        </div>
+      </section>
 
-      const previousStation = state.stationId;
-      state.stationId = cleanId;
-      if (els.stationId) els.stationId.value = cleanId;
+      <!-- GRAPHIQUE -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title" id="chartTitle">Évolution des DJU COSTIC et des températures</h2>
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab-btn active" id="chartModeDaily">Vue journalière</button>
+            <button type="button" class="tab-btn" id="chartModeMonthly">Cumul mensuel</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="djuChart"></canvas>
+        </div>
+      </section>
 
-      if (els.stationSelect && els.stationSelect.value !== cleanId) {
-        const matchingOption = Array.from(els.stationSelect.options).find((opt) => opt.value === cleanId);
-        if (matchingOption) {
-          els.stationSelect.value = cleanId;
-        }
-      }
+      <!-- SYNTHÈSE MENSUELLE -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Répartition mensuelle</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mois</th>
+                <th class="num">Jours valides</th>
+                <th class="num">Tn moy. (°C)</th>
+                <th class="num">Tx moy. (°C)</th>
+                <th class="num">Tmoy (°C)</th>
+                <th class="num">DJU COSTIC</th>
+              </tr>
+            </thead>
+            <tbody id="monthlyTableBody"></tbody>
+          </table>
+        </div>
+      </section>
 
-      const foundMeta = state.stationsCatalog.find((st) => String(st.id) === cleanId);
-      if (els.stationMetaInfo) {
-        if (foundMeta) {
-          els.stationMetaInfo.innerHTML = `Station sélectionnée : <strong>${escapeHtml(foundMeta.id)}</strong> — ${escapeHtml(foundMeta.label)}`;
-        } else if (cleanId === '42253001') {
-          els.stationMetaInfo.innerHTML = 'Station sélectionnée : <strong>42253001</strong> — Saint-Léger-sur-Roanne / Riorges AERO (Loire, 42).';
-        } else {
-          els.stationMetaInfo.innerHTML = `Station sélectionnée : <strong>${escapeHtml(cleanId)}</strong>${sourceLabel ? ` (${escapeHtml(sourceLabel)})` : ''}`;
-        }
-      }
+      <!-- DÉTAIL JOURNALIER -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Détail journalier des relevés</h2>
+          <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">
+            Exporter les résultats (CSV)
+          </button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th class="num">Tn (°C)</th>
+                <th class="num">Tx (°C)</th>
+                <th class="num">Tmoy (°C)</th>
+                <th>Cas COSTIC</th>
+                <th class="num">DJU</th>
+              </tr>
+            </thead>
+            <tbody id="dailyTableBody"></tbody>
+          </table>
+        </div>
+      </section>
 
-      const isDemoSource = !state.dataSourceLabel || state.dataSourceLabel.startsWith('Exemple');
-      if (forceSampleRefresh && (isDemoSource || state.rawRecords.length === 0)) {
-        state.rawRecords = generateRiorgesSampleData(cleanId);
-        state.dataSourceLabel = `Exemple station ${cleanId}`;
-      }
+      <!-- RAPPEL MÉTHODOLOGIQUE -->
+      <details class="formula-box">
+        <summary>Méthode de calcul COSTIC (« Professionnels de l'énergie »)</summary>
+        <ul class="formula-list">
+          <li><strong>Si T<sub>base</sub> &ge; T<sub>x</sub></strong> : DJU = T<sub>base</sub> &minus; (T<sub>n</sub> + T<sub>x</sub>) / 2</li>
+          <li><strong>Si T<sub>base</sub> &le; T<sub>n</sub></strong> : DJU = 0</li>
+          <li><strong>Si T<sub>n</sub> &lt; T<sub>base</sub> &lt; T<sub>x</sub></strong> : DJU = (T<sub>base</sub> &minus; T<sub>n</sub>) &times; [0,08 + 0,42 &times; (T<sub>base</sub> &minus; T<sub>n</sub>) / (T<sub>x</sub> &minus; T<sub>n</sub>)]</li>
+        </ul>
+      </details>
+    </div>
+  </div>
 
-      // 1. Calcul et rendu immédiats (zéro délai)
-      recalculateAll();
+  <script>
+    (function () {
+      "use strict";
 
-      // 2. Sauvegarde différée hors du chemin critique d'affichage
-      savePreferences();
+      /* ============================================================
+         CONSTANTES & ÉTAT GLOBAL
+      ============================================================ */
+      const API_BASE = "https://public-api.meteofrance.fr/public/DPClim/v1";
+      const STORAGE_PROFILES_KEY = "dju_costic_profiles_v2";
+      const STORAGE_PREFS_KEY = "dju_costic_prefs_v2";
+      const KEY_VALIDITY_DAYS = 180; // 6 mois
+      const MS_PER_DAY = 86400000;
+      const DEBOUNCE_DELAY_MS = 450;
+      const POLL_INTERVAL_MS = 1800;
+      const POLL_MAX_ATTEMPTS = 18;
 
-      // 3. Synchronisation automatique DPClim (avec annulation des anciennes requêtes et debounce ~400ms)
-      if (autoFetchApi && previousStation !== cleanId) {
-        scheduleAutoSync({ debounceMs: 400, forceLocalRefresh: false });
-      } else if (!silentBanner && previousStation !== cleanId) {
-        showBanner(
-          'info',
-          `Station sélectionnée : ${escapeHtml(cleanId)}`,
-          foundMeta
-            ? `Résultats affichés pour <strong>${escapeHtml(foundMeta.label)}</strong>.`
-            : `Résultats affichés pour la station <strong class="font-mono">${escapeHtml(cleanId)}</strong>.`
-        );
-      }
-    }
-// ... existing code ...
-    /**
-     * Arrête proprement le polling automatique et invalide les requêtes en vol
-     */
-    function stopPolling(message = null, options = {}) {
-      const { keepBanner = false } = options;
-      if (state.pollingTimer) {
-        clearInterval(state.pollingTimer);
-        state.pollingTimer = null;
-      }
-      if (state.pollingTimeout) {
-        clearTimeout(state.pollingTimeout);
-        state.pollingTimeout = null;
-      }
-      state.pollingActive = false;
-      state.activeOrderId = '';
-      if (message && els.autoSyncStatusText) {
-        els.autoSyncStatusText.textContent = message;
-      }
-      if (!keepBanner && els.statusBanner && !els.statusBanner.classList.contains('hidden') && els.statusBanner.dataset.loading === '1') {
-        hideBanner();
-      }
-    }
+      const DEPARTMENTS = [
+        ["01", "01 - Ain"], ["02", "02 - Aisne"], ["03", "03 - Allier"], ["04", "04 - Alpes-de-Haute-Provence"],
+        ["05", "05 - Hautes-Alpes"], ["06", "06 - Alpes-Maritimes"], ["07", "07 - Ardèche"], ["08", "08 - Ardennes"],
+        ["09", "09 - Ariège"], ["10", "10 - Aube"], ["11", "11 - Aude"], ["12", "12 - Aveyron"],
+        ["13", "13 - Bouches-du-Rhône"], ["14", "14 - Calvados"], ["15", "15 - Cantal"], ["16", "16 - Charente"],
+        ["17", "17 - Charente-Maritime"], ["18", "18 - Cher"], ["19", "19 - Corrèze"], ["2A", "2A - Corse-du-Sud"],
+        ["2B", "2B - Haute-Corse"], ["21", "21 - Côte-d'Or"], ["22", "22 - Côtes-d'Armor"], ["23", "23 - Creuse"],
+        ["24", "24 - Dordogne"], ["25", "25 - Doubs"], ["26", "26 - Drôme"], ["27", "27 - Eure"],
+        ["28", "28 - Eure-et-Loir"], ["29", "29 - Finistère"], ["30", "30 - Gard"], ["31", "31 - Haute-Garonne"],
+        ["32", "32 - Gers"], ["33", "33 - Gironde"], ["34", "34 - Hérault"], ["35", "35 - Ille-et-Vilaine"],
+        ["36", "36 - Indre"], ["37", "37 - Indre-et-Loire"], ["38", "38 - Isère"], ["39", "39 - Jura"],
+        ["40", "40 - Landes"], ["41", "41 - Loir-et-Cher"], ["42", "42 - Loire"], ["43", "43 - Haute-Loire"],
+        ["44", "44 - Loire-Atlantique"], ["45", "45 - Loiret"], ["46", "46 - Lot"], ["47", "47 - Lot-et-Garonne"],
+        ["48", "48 - Lozère"], ["49", "49 - Maine-et-Loire"], ["50", "50 - Manche"], ["51", "51 - Marne"],
+        ["52", "52 - Haute-Marne"], ["53", "53 - Mayenne"], ["54", "54 - Meurthe-et-Moselle"], ["55", "55 - Meuse"],
+        ["56", "56 - Morbihan"], ["57", "57 - Moselle"], ["58", "58 - Nièvre"], ["59", "59 - Nord"],
+        ["60", "60 - Oise"], ["61", "61 - Orne"], ["62", "62 - Pas-de-Calais"], ["63", "63 - Puy-de-Dôme"],
+        ["64", "64 - Pyrénées-Atlantiques"], ["65", "65 - Hautes-Pyrénées"], ["66", "66 - Pyrénées-Orientales"], ["67", "67 - Bas-Rhin"],
+        ["68", "68 - Haut-Rhin"], ["69", "69 - Rhône"], ["70", "70 - Haute-Saône"], ["71", "71 - Saône-et-Loire"],
+        ["72", "72 - Sarthe"], ["73", "73 - Savoie"], ["74", "74 - Haute-Savoie"], ["75", "75 - Paris"],
+        ["76", "76 - Seine-Maritime"], ["77", "77 - Seine-et-Marne"], ["78", "78 - Yvelines"], ["79", "79 - Deux-Sèvres"],
+        ["80", "80 - Somme"], ["81", "81 - Tarn"], ["82", "82 - Tarn-et-Garonne"], ["83", "83 - Var"],
+        ["84", "84 - Vaucluse"], ["85", "85 - Vendée"], ["86", "86 - Vienne"], ["87", "87 - Haute-Vienne"],
+        ["88", "88 - Vosges"], ["89", "89 - Yonne"], ["90", "90 - Territoire de Belfort"], ["91", "91 - Essonne"],
+        ["92", "92 - Hauts-de-Seine"], ["93", "93 - Seine-Saint-Denis"], ["94", "94 - Val-de-Marne"], ["95", "95 - Val-d'Oise"]
+      ];
 
-    /**
-     * Formate un message lisible lorsqu'une commande DPClim ne retourne aucune donnée (ex. HTTP 404).
-     */
-    function formatUnavailableDataMessage(station, dStart, dEnd) {
-      const periodStr = `${formatDateFr(dStart)} → ${formatDateFr(dEnd)}`;
-      return `Aucune donnée disponible pour la station <strong class="font-mono">${escapeHtml(station)}</strong> sur la période <strong>${escapeHtml(periodStr)}</strong>. Les résultats actuellement affichés sont conservés.`;
-    }
-
-    /**
-     * Tente de télécharger le fichier CSV d'une commande donnée sans écraser les résultats affichés
-     * tant que des relevés valides ne sont pas prêts.
-     */
-    async function tryFetchOrderOnce(apiKey, orderId, genId, station, dStart, dEnd) {
-      if (genId !== state.requestGeneration) return 'stale';
-
-      const url = `${DPCLIM_BASE_URL}/commande/fichier?id-cmde=${encodeURIComponent(orderId)}`;
-      let resp;
-      try {
-        resp = await fetch(url, {
-          method: 'GET',
-          headers: {
-            accept: '*/*',
-            apikey: apiKey,
-          },
-        });
-      } catch (netErr) {
-        if (genId !== state.requestGeneration) return 'stale';
-        throw new Error(`NETWORK_OR_CORS:${netErr.message || 'Échec réseau ou CORS'}`);
-      }
-
-      if (genId !== state.requestGeneration) return 'stale';
-
-      const bodyText = await resp.text();
-      if (genId !== state.requestGeneration) return 'stale';
-
-      if (resp.status === 202 || resp.status === 204 || /en cours|not ready|pending|pas encore/i.test(bodyText)) {
-        if (els.autoSyncStatusText) {
-          els.autoSyncStatusText.textContent = `Commande DPClim en cours pour la station ${station} (période ${formatDateFr(dStart)} → ${formatDateFr(dEnd)})…`;
-        }
-        return 'pending';
-      }
-
-      if (resp.status === 404 || /production en [ée]chec|ne contient pas de donn[ée]e/i.test(bodyText)) {
-        throw new Error(`NO_DATA:${bodyText || 'HTTP 404'}`);
-      }
-
-      if (!resp.ok) {
-        throw new Error(`HTTP_${resp.status}:${bodyText || resp.statusText}`);
-      }
-
-      const records = parseCsvText(bodyText);
-      if (genId !== state.requestGeneration) return 'stale';
-
-      stopPolling(`Données DPClim actualisées pour la station ${station} (${records.length} jours).`);
-      state.rawRecords = records;
-      state.dataSourceLabel = `API DPClim (${station})`;
-      recalculateAll();
-      showBanner(
-        'success',
-        `Données climatiques mises à jour — Station ${escapeHtml(station)}`,
-        `${records.length} journées récupérées sur la période <strong>${escapeHtml(formatDateFr(dStart))} → ${escapeHtml(formatDateFr(dEnd))}</strong>.`
-      );
-      return 'done';
-    }
-
-    /**
-     * Lance le polling automatique sur un identifiant de commande pour une génération donnée
-     */
-    async function startOrderPolling(orderId, genId, station, dStart, dEnd) {
-      const apiKey = els.apiKeyInput ? els.apiKeyInput.value.trim() : '';
-      if (!apiKey || !orderId || genId !== state.requestGeneration) return;
-
-      stopPolling(null, { keepBanner: true });
-      state.pollingActive = true;
-      state.activeOrderId = orderId;
-      state.pollingAttempts = 0;
-
-      const scheduleNextPoll = () => {
-        if (!state.pollingActive || genId !== state.requestGeneration) return;
-        state.pollingTimeout = setTimeout(pollStep, POLLING_INTERVAL_MS);
+      const FALLBACK_STATIONS = {
+        "42": [
+          { id: "42253001", nom: "RIORGES - ROANNE (Aérodrome)" },
+          { id: "42005001", nom: "ANDRÉZIEUX-BOUTHÉON (Saint-Étienne)" },
+          { id: "42095001", nom: "FEURS" },
+          { id: "42147001", nom: "MONTBRISON" }
+        ],
+        "69": [
+          { id: "69029001", nom: "BRON (Lyon-Bron)" },
+          { id: "69299001", nom: "COLOMBIER-SAUGNIEU (Lyon-Saint-Exupéry)" }
+        ],
+        "75": [
+          { id: "75114001", nom: "PARIS-MONTSOURIS" }
+        ]
       };
 
-      const pollStep = async () => {
-        if (!state.pollingActive || genId !== state.requestGeneration) return;
-        state.pollingAttempts += 1;
+      const state = {
+        profiles: {},
+        activeProfileId: "",
+        stationsByDept: {},
+        rawRecords: [],       // [{ date: 'YYYY-MM-DD', tn: Number, tx: Number }]
+        computedRecords: [],  // avec dju, tmoy, caseLabel
+        dataSourceMode: "demo", // 'demo' | 'api' | 'csv'
+        chartMode: "daily",   // 'daily' | 'monthly'
+        chartInstance: null,
+        debounceTimer: null,
+        activeRequestToken: 0,
+        activeAbortController: null
+      };
 
-        const loadingLabel = `Commande DPClim en cours pour la station ${station} (période ${formatDateFr(dStart)} → ${formatDateFr(dEnd)})`;
-        if (els.autoSyncStatusText) {
-          els.autoSyncStatusText.textContent = `${loadingLabel} — vérification ${state.pollingAttempts}/${MAX_POLLING_ATTEMPTS}…`;
+      /* ============================================================
+         RÉFÉRENCES DOM SÉCURISÉES
+      ============================================================ */
+      const els = {
+        dataModeBadge: document.getElementById("dataModeBadge"),
+        activeStationBadge: document.getElementById("activeStationBadge"),
+        apiValidityBadge: document.getElementById("apiValidityBadge"),
+        userProfileSelect: document.getElementById("userProfileSelect"),
+        userIdentifierInput: document.getElementById("userIdentifierInput"),
+        apiKeyInput: document.getElementById("apiKeyInput"),
+        toggleApiKeyBtn: document.getElementById("toggleApiKeyBtn"),
+        eyeIconShow: document.getElementById("eyeIconShow"),
+        eyeIconHide: document.getElementById("eyeIconHide"),
+        saveProfileBtn: document.getElementById("saveProfileBtn"),
+        deleteProfileBtn: document.getElementById("deleteProfileBtn"),
+        apiMetaInfo: document.getElementById("apiMetaInfo"),
+        departmentSelect: document.getElementById("departmentSelect"),
+        stationSelect: document.getElementById("stationSelect"),
+        startDateInput: document.getElementById("startDateInput"),
+        endDateInput: document.getElementById("endDateInput"),
+        baseTempInput: document.getElementById("baseTempInput"),
+        refreshNowBtn: document.getElementById("refreshNowBtn"),
+        csvImportInput: document.getElementById("csvImportInput"),
+        statusBar: document.getElementById("statusBar"),
+        statusSpinner: document.getElementById("statusSpinner"),
+        statusMessage: document.getElementById("statusMessage"),
+        statusTimestamp: document.getElementById("statusTimestamp"),
+        resultsZone: document.getElementById("resultsZone"),
+        kpiTotalDju: document.getElementById("kpiTotalDju"),
+        kpiBaseInfo: document.getElementById("kpiBaseInfo"),
+        kpiDaysCount: document.getElementById("kpiDaysCount"),
+        kpiHeatingDays: document.getElementById("kpiHeatingDays"),
+        kpiAvgDju: document.getElementById("kpiAvgDju"),
+        kpiMaxDju: document.getElementById("kpiMaxDju"),
+        kpiMeanTemp: document.getElementById("kpiMeanTemp"),
+        kpiMinMaxTemp: document.getElementById("kpiMinMaxTemp"),
+        chartTitle: document.getElementById("chartTitle"),
+        chartModeDaily: document.getElementById("chartModeDaily"),
+        chartModeMonthly: document.getElementById("chartModeMonthly"),
+        djuChart: document.getElementById("djuChart"),
+        monthlyTableBody: document.getElementById("monthlyTableBody"),
+        dailyTableBody: document.getElementById("dailyTableBody"),
+        exportCsvBtn: document.getElementById("exportCsvBtn")
+      };
+
+      /* ============================================================
+         UTILITAIRES DATES & FORMATAGE
+      ============================================================ */
+      function formatDateISO(dateObj) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+        const d = String(dateObj.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      }
+
+      function todayISO() {
+        return formatDateISO(new Date());
+      }
+
+      function formatDateFR(isoStr) {
+        if (!isoStr || isoStr.length < 10) return isoStr || "—";
+        const [y, m, d] = isoStr.slice(0, 10).split("-");
+        return `${d}/${m}/${y}`;
+      }
+
+      function formatMonthFR(ymStr) {
+        const [y, m] = ymStr.split("-");
+        const months = [
+          "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+          "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
+        ];
+        return `${months[parseInt(m, 10) - 1] || m} ${y}`;
+      }
+
+      function fmtNum(val, decimals = 1) {
+        if (val === null || val === undefined || Number.isNaN(val)) return "—";
+        return val.toLocaleString("fr-FR", {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        });
+      }
+
+      function getDefaultStartDate() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth() + 1;
+        // Saison de chauffe en cours (1er octobre) ou 30 jours si tout début octobre
+        if (month >= 10) {
+          return `${year}-10-01`;
         }
+        return `${year}-01-01`;
+      }
 
+      function setStatus(type, message, showSpinner = false) {
+        if (!els.statusBar) return;
+        els.statusBar.className = "status-bar" + (type ? ` ${type}` : "");
+        els.statusMessage.textContent = message;
+        els.statusSpinner.classList.toggle("hidden", !showSpinner);
+        const now = new Date();
+        els.statusTimestamp.textContent = now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      }
+
+      /* ============================================================
+         GESTION DES PROFILS & CLÉ API (6 MOIS / 180 JOURS)
+      ============================================================ */
+      function loadProfilesFromStorage() {
         try {
-          const outcome = await tryFetchOrderOnce(apiKey, orderId, genId, station, dStart, dEnd);
-          if (genId !== state.requestGeneration) return;
-          if (outcome === 'done' || outcome === 'stale') return;
-          if (outcome === 'pending') {
-            if (state.pollingAttempts >= MAX_POLLING_ATTEMPTS) {
-              stopPolling(`Aucune donnée reçue à temps pour la station ${station} — résultats actuels conservés.`);
-              showBanner(
-                'warning',
-                'Aucune donnée disponible pour cette sélection / période',
-                formatUnavailableDataMessage(station, dStart, dEnd)
-              );
-              return;
+          const raw = localStorage.getItem(STORAGE_PROFILES_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              state.profiles = parsed.profiles || {};
+              state.activeProfileId = parsed.activeProfileId || "";
             }
-            scheduleNextPoll();
           }
         } catch (err) {
-          if (genId !== state.requestGeneration) return;
-          const msg = String(err.message || '');
-          const isNoData = msg.startsWith('NO_DATA:');
-          const isNetOrCors = msg.startsWith('NETWORK_OR_CORS:');
-          stopPolling(`Aucune donnée DPClim récupérée pour la station ${station} — résultats actuels conservés.`);
-          showBanner(
-            'warning',
-            isNetOrCors
-              ? 'Connexion API indisponible ou bloquée par le navigateur'
-              : 'Aucune donnée disponible pour cette sélection / période',
-            isNetOrCors
-              ? `Impossible d’accéder aux données DPClim pour la station <strong class="font-mono">${escapeHtml(station)}</strong> (${escapeHtml(formatDateFr(dStart))} → ${escapeHtml(formatDateFr(dEnd))}). Les résultats actuellement affichés sont conservés.`
-              : isNoData
-                ? formatUnavailableDataMessage(station, dStart, dEnd)
-                : `${formatUnavailableDataMessage(station, dStart, dEnd)} (${escapeHtml(msg.replace(/^HTTP_\d+:/, ''))})`
-          );
+          console.warn("Impossible de lire les profils localStorage :", err);
+          state.profiles = {};
+          state.activeProfileId = "";
         }
-      };
-
-      await pollStep();
-    }
-
-    /**
-     * Lance la commande d'export quotidien DPClim pour la station et la période courantes
-     * tout en affichant un message de chargement et en conservant les résultats affichés.
-     */
-    async function orderDailyExport(options = {}) {
-      const { silentError = false } = options;
-      const apiKey = els.apiKeyInput ? els.apiKeyInput.value.trim() : '';
-      const station = (state.stationId || (els.stationId ? els.stationId.value.trim() : '') || '').trim();
-      const dStart = state.dateStart;
-      const dEnd = state.dateEnd;
-
-      if (!apiKey || !station || !dStart || !dEnd || dStart > dEnd) {
-        return;
       }
 
-      const meta = readApiKeyMeta();
-      if (meta && typeof meta.expiresAt === 'number' && meta.expiresAt <= Date.now()) {
-        if (!silentError) {
-          showBanner(
-            'warning',
-            'Clé API expirée',
-            `Votre clé a expiré le <strong>${formatShortDateFr(meta.expiresAt)}</strong>. Les résultats actuellement affichés restent conservés.`
+      function saveProfilesToStorage() {
+        try {
+          localStorage.setItem(
+            STORAGE_PROFILES_KEY,
+            JSON.stringify({
+              profiles: state.profiles,
+              activeProfileId: state.activeProfileId
+            })
           );
+        } catch (err) {
+          console.warn("Impossible de sauvegarder les profils localStorage :", err);
         }
-        return;
       }
 
-      // Incrémente la génération pour invalider toute requête précédente
-      stopPolling(null, { keepBanner: true });
-      state.requestGeneration += 1;
-      const genId = state.requestGeneration;
-
-      const loadingMsg = `Commande DPClim en cours pour la station ${station} (période ${formatDateFr(dStart)} → ${formatDateFr(dEnd)})`;
-      if (els.autoSyncStatusText) {
-        els.autoSyncStatusText.textContent = `${loadingMsg} — les résultats affichés ne sont pas modifiés tant que les nouvelles données ne sont pas prêtes.`;
+      function getProfileValidity(profile) {
+        if (!profile || !profile.apiKey) {
+          return { status: "missing", daysLeft: 0, expiresAt: null };
+        }
+        const expiresAt = profile.expiresAt || (profile.savedAt + KEY_VALIDITY_DAYS * MS_PER_DAY);
+        const diffMs = expiresAt - Date.now();
+        const daysLeft = Math.ceil(diffMs / MS_PER_DAY);
+        if (daysLeft <= 0) {
+          return { status: "expired", daysLeft: 0, expiresAt };
+        }
+        if (daysLeft <= 15) {
+          return { status: "expiring", daysLeft, expiresAt };
+        }
+        return { status: "valid", daysLeft, expiresAt };
       }
-      showBanner('info', loadingMsg, 'Récupération des relevés en cours… Les résultats actuellement affichés restent visibles.');
-      if (els.statusBanner) {
-        els.statusBanner.dataset.loading = '1';
-      }
 
-      const startIso = `${dStart}T00:00:00Z`;
-      const endIso = `${dEnd}T23:59:59Z`;
-      const url = `${DPCLIM_BASE_URL}/commande-station/quotidienne?id-station=${encodeURIComponent(station)}&date-deb-periode=${encodeURIComponent(startIso)}&date-fin-periode=${encodeURIComponent(endIso)}`;
+      function refreshProfileUI() {
+        if (!els.userProfileSelect) return;
 
-      try {
-        const resp = await fetch(url, {
-          method: 'GET',
-          headers: {
-            accept: '*/*',
-            apikey: apiKey,
-          },
+        const ids = Object.keys(state.profiles).sort((a, b) => a.localeCompare(b, "fr"));
+        els.userProfileSelect.innerHTML = '<option value="">— Nouveau profil —</option>';
+
+        ids.forEach((id) => {
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = id;
+          els.userProfileSelect.appendChild(opt);
         });
 
-        if (genId !== state.requestGeneration) return;
-
-        const textBody = await resp.text();
-        if (genId !== state.requestGeneration) return;
-
-        if (resp.status === 404 || /ne contient pas de donn[ée]e|aucune donn[ée]e/i.test(textBody)) {
-          throw new Error(`NO_DATA:${textBody || 'HTTP 404'}`);
-        }
-
-        if (!resp.ok) {
-          throw new Error(`HTTP_${resp.status}:${textBody || resp.statusText}`);
-        }
-
-        let orderId = '';
-        try {
-          const json = JSON.parse(textBody);
-          orderId =
-            json?.elaboreProduitAvecDemandeResponse?.return ||
-            json?.return ||
-            json?.id_cmde ||
-            json?.cmde_id ||
-            '';
-        } catch (_) {
-          orderId = textBody.replace(/"/g, '').trim();
-        }
-
-        if (genId !== state.requestGeneration) return;
-
-        if (orderId) {
-          await startOrderPolling(String(orderId), genId, station, dStart, dEnd);
+        if (state.activeProfileId && state.profiles[state.activeProfileId]) {
+          els.userProfileSelect.value = state.activeProfileId;
+          const profile = state.profiles[state.activeProfileId];
+          els.userIdentifierInput.value = profile.id;
+          els.apiKeyInput.value = profile.apiKey;
+          updateApiValidityUI(profile);
         } else {
-          stopPolling(`Aucune donnée exploitable retournée pour la station ${station} — résultats actuels conservés.`);
-          if (!silentError) {
-            showBanner(
-              'warning',
-              'Aucune donnée disponible pour cette sélection / période',
-              formatUnavailableDataMessage(station, dStart, dEnd)
-            );
-          }
-        }
-      } catch (err) {
-        if (genId !== state.requestGeneration) return;
-        const msg = String(err.message || '');
-        stopPolling(`Aucune donnée DPClim récupérée pour la station ${station} — résultats actuels conservés.`);
-        if (!silentError) {
-          showBanner(
-            'warning',
-            'Aucune donnée disponible pour cette sélection / période',
-            `${formatUnavailableDataMessage(station, dStart, dEnd)}${msg.startsWith('NETWORK_OR_CORS:') ? ' (Accès réseau/CORS indisponible.)' : ''}`
-          );
-        }
-      } finally {
-        if (els.statusBanner) {
-          delete els.statusBanner.dataset.loading;
+          els.userProfileSelect.value = "";
+          updateApiValidityUI(null);
         }
       }
-    }
-// ... existing code ...
-      // Température de base : mise à jour immédiate lors du déplacement ou de la saisie
-      const onBaseTempInput = (e) => {
-        handleBaseTempChange(e.target.value);
-      };
-      els.baseTempInput.addEventListener('input', onBaseTempInput);
-      els.baseTempInput.addEventListener('change', onBaseTempInput);
-      els.baseTempRange.addEventListener('input', onBaseTempInput);
-      els.baseTempRange.addEventListener('change', onBaseTempInput);
 
-      // Période de dates : recalcul local immédiat + synchronisation automatique débouncée (~400ms)
-      const onDateRangeChanged = () => {
-        state.dateStart = els.dateStart.value;
-        state.dateEnd = els.dateEnd.value;
-        recalculateAll();
-        savePreferences();
-        scheduleAutoSync({ debounceMs: 400, forceLocalRefresh: false });
-      };
-      els.dateStart.addEventListener('change', onDateRangeChanged);
-      els.dateStart.addEventListener('input', onDateRangeChanged);
-      els.dateEnd.addEventListener('change', onDateRangeChanged);
-      els.dateEnd.addEventListener('input', onDateRangeChanged);
+      function updateApiValidityUI(profile) {
+        const badge = els.apiValidityBadge;
+        const meta = els.apiMetaInfo;
+        if (!badge || !meta) return;
 
-      els.btnResetEndToday.addEventListener('click', () => {
-        const today = getLocalTodayIso();
-        state.dateEnd = today;
-        els.dateEnd.value = today;
-        recalculateAll();
-        savePreferences();
-        scheduleAutoSync({ debounceMs: 400, forceLocalRefresh: false });
-      });
-
-      // Clé API : Afficher/Masquer + sauvegarde/renouvellement 6 mois + effacement
-      els.btnToggleApiKey.addEventListener('click', () => {
-        const isCurrentlyVisible = els.apiKeyInput.type === 'text';
-        setApiKeyVisibility(!isCurrentlyVisible);
-      });
-
-      els.apiKeyInput.addEventListener('input', (e) => {
-        const val = e.target.value.trim();
-        const userId = els.userProfileIdInput ? els.userProfileIdInput.value.trim() : '';
-        if (!val) {
-          clearApiKeyStorage();
+        const v = getProfileValidity(profile);
+        if (v.status === "missing") {
+          badge.className = "pill pill-warning";
+          badge.textContent = "Aucune clé enregistrée";
+          meta.innerHTML =
+            "<span>Renseignez votre identifiant/e-mail et votre clé API DPClim pour charger les données réelles Météo-France (sauvegarde locale valable 6 mois).</span>";
           return;
         }
-        if (userId) {
-          const meta = saveApiKeyWithValidity(val, { renewOnly: false, notify: false, userIdOverride: userId });
-          updateApiKeyStatusUi(val, meta);
+
+        const expStr = formatDateFR(formatDateISO(new Date(v.expiresAt)));
+        const savedStr = formatDateFR(formatDateISO(new Date(profile.savedAt)));
+
+        if (v.status === "expired") {
+          badge.className = "pill pill-danger";
+          badge.textContent = `Clé expirée (le ${expStr})`;
+          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> — enregistrée le ${savedStr}. Renouvelez votre clé API sur le portail Météo-France puis cliquez sur <strong>Enregistrer / Renouveler</strong>.</span>`;
+        } else if (v.status === "expiring") {
+          badge.className = "pill pill-warning";
+          badge.textContent = `Expire dans ${v.daysLeft} j (le ${expStr})`;
+          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> — enregistrée le ${savedStr}. Pensez à renouveler votre clé bientôt.</span>`;
         } else {
-          updateApiKeyStatusUi(val, null);
+          badge.className = "pill pill-success";
+          badge.textContent = `Valide (${v.daysLeft} j restants — jusqu'au ${expStr})`;
+          meta.innerHTML = `<span>Profil actif : <strong>${escapeHtml(profile.id)}</strong> • Enregistrée le ${savedStr} • Stockage local sécurisé dans ce navigateur.</span>`;
         }
-      });
-
-      els.btnRenewApiKey.addEventListener('click', handleRenewOrUpdateApiKey);
-
-      els.btnClearApiKey.addEventListener('click', () => {
-        els.apiKeyInput.value = '';
-        clearApiKeyStorage();
-        showBanner('info', 'Clé API effacée', 'La clé API enregistrée pour ce profil a été supprimée.');
-      });
-
-      // Département & sélection station (mise à jour synchrone instantanée + sync auto débouncée)
-      els.deptCodeInput.addEventListener('change', (e) => {
-        state.deptCode = e.target.value.trim();
-        savePreferences();
-      });
-      els.btnLoadStations.addEventListener('click', loadStationsForDepartment);
-
-      els.stationSelect.addEventListener('change', (e) => {
-        applyStationId(e.target.value, { sourceLabel: 'Liste API', autoFetchApi: true, forceSampleRefresh: true, silentBanner: true });
-      });
-
-      els.stationId.addEventListener('change', (e) => {
-        applyStationId(e.target.value, { sourceLabel: 'Saisie manuelle', autoFetchApi: true, forceSampleRefresh: true, silentBanner: true });
-      });
-
-      els.stationId.addEventListener('input', (e) => {
-        const val = e.target.value.trim();
-        if (/^\d{8}$/.test(val) && val !== state.stationId) {
-          applyStationId(val, { sourceLabel: 'Saisie 8 chiffres', autoFetchApi: true, forceSampleRefresh: true, silentBanner: true });
-        }
-      });
-
-      els.btnSyncStation.addEventListener('click', () => {
-        const manualId = (els.stationId ? els.stationId.value.trim() : '') || (els.stationSelect ? els.stationSelect.value : '');
-        applyStationId(manualId, { sourceLabel: 'Synchronisation manuelle', autoFetchApi: false, forceSampleRefresh: true, silentBanner: true });
-        runAutomaticStationAndPeriodSync({ silentMissingKey: false, explicitClick: true });
-      });
-
-      // Import CSV par fichier
-      els.csvFileInput.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          try {
-            stopPolling(null, { keepBanner: true });
-            state.requestGeneration += 1;
-            const records = parseCsvText(String(evt.target.result || ''));
-            state.rawRecords = records;
-            state.dataSourceLabel = `Fichier ${file.name}`;
-            recalculateAll();
-            showBanner(
-              'success',
-              `Fichier « ${escapeHtml(file.name)} » importé`,
-              `${records.length} journées chargées et filtrées sur la période sélectionnée.`
-            );
-          } catch (err) {
-            showBanner('error', 'Erreur de lecture du CSV', `${escapeHtml(err.message)} Les résultats actuels sont conservés.`);
-          } finally {
-            els.csvFileInput.value = '';
-          }
-        };
-        reader.onerror = () => {
-          showBanner('error', 'Erreur fichier', 'Impossible de lire le fichier sélectionné.');
-        };
-        reader.readAsText(file, 'UTF-8');
-      });
-
-      // Import CSV par collage
-      els.btnParsePastedCsv.addEventListener('click', () => {
-        try {
-          stopPolling(null, { keepBanner: true });
-          state.requestGeneration += 1;
-          const records = parseCsvText(els.csvPasteArea.value);
-          state.rawRecords = records;
-          state.dataSourceLabel = 'CSV collé';
-          recalculateAll();
-          showBanner(
-            'success',
-            'CSV collé analysé avec succès',
-            `${records.length} journées chargées et filtrées sur la période sélectionnée.`
-          );
-        } catch (err) {
-          showBanner('error', 'Format CSV invalide', `${escapeHtml(err.message)} Les résultats actuels sont conservés.`);
-        }
-      });
-
-      // Bouton exemple Riorges
-      els.btnLoadSample.addEventListener('click', () => {
-        stopPolling(null, { keepBanner: true });
-        state.requestGeneration += 1;
-        state.stationId = '42253001';
-        els.stationId.value = '42253001';
-        const hasRiorgesOption = Array.from(els.stationSelect.options).some((opt) => opt.value === '42253001');
-        if (hasRiorgesOption) {
-          els.stationSelect.value = '42253001';
-        }
-        state.dateEnd = getLocalTodayIso();
-        state.dateStart = getOffsetLocalDateIso(-45);
-        els.dateStart.value = state.dateStart;
-        els.dateEnd.value = state.dateEnd;
-        state.rawRecords = generateRiorgesSampleData('42253001');
-        state.dataSourceLabel = 'Exemple Riorges (42253001)';
-        recalculateAll();
-        savePreferences();
-        showBanner(
-          'success',
-          'Exemple Riorges / Saint-Léger-sur-Roanne (42253001) chargé',
-          'Les données d’exemple sont calculées selon la méthode COSTIC jusqu’à aujourd’hui.'
-        );
-      });
-
-      // Export CSV des résultats
-      els.btnExportCsv.addEventListener('click', exportCalculatedCsv);
-
-      // Onglets de vue graphique
-      const setChartMode = (mode) => {
-        state.chartMode = mode;
-        const isDju = mode === 'dju';
-        els.tabChartDju.className = isDju
-          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-brand-600 shadow-sm transition cursor-pointer'
-          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
-        els.tabChartTemps.className = !isDju
-          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-brand-600 shadow-sm transition cursor-pointer'
-          : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
-        renderChart();
-      };
-
-      els.tabChartDju.addEventListener('click', () => setChartMode('dju'));
-      els.tabChartTemps.addEventListener('click', () => setChartMode('temps'));
-    }
-
-    /**
-     * Démarrage de l'application : restaure les préférences et le profil utilisateur,
-     * affiche immédiatement les données locales puis lance une synchronisation DPClim
-     * automatique si une clé API valide est présente.
-     */
-    (function initApp() {
-      const todayIso = getLocalTodayIso();
-      state.dateEnd = todayIso;
-      state.dateStart = getOffsetLocalDateIso(-45);
-
-      try {
-        const savedPrefsRaw = localStorage.getItem(STORAGE_KEYS.prefs);
-        if (savedPrefsRaw) {
-          const p = JSON.parse(savedPrefsRaw);
-          if (p.deptCode) state.deptCode = String(p.deptCode);
-          if (p.stationId) state.stationId = String(p.stationId);
-          if (typeof p.baseTemp === 'number' && !Number.isNaN(p.baseTemp)) {
-            state.baseTemp = p.baseTemp;
-          }
-          if (p.dateStart) state.dateStart = p.dateStart;
-          if (p.dateEnd) state.dateEnd = p.dateEnd;
-        }
-      } catch (_) {}
-
-      els.deptCodeInput.value = state.deptCode;
-      els.stationId.value = state.stationId;
-      els.baseTempInput.value = String(state.baseTemp);
-      els.baseTempRange.value = String(Math.max(10, Math.min(22, state.baseTemp)));
-      els.baseTempBadge.textContent = `${formatFr(state.baseTemp, 1)} °C`;
-      els.dateStart.value = state.dateStart;
-      els.dateEnd.value = state.dateEnd;
-
-      // Restaure la liste des profils utilisateurs et le dernier profil actif
-      let activeUser = '';
-      try {
-        activeUser = normalizeUserId(localStorage.getItem(STORAGE_KEYS.activeUser) || '');
-      } catch (_) {}
-
-      const profiles = readUserProfiles();
-      const targetUser = activeUser && profiles[activeUser]
-        ? activeUser
-        : Object.keys(profiles)[0] || '';
-
-      refreshUserProfileSelect(targetUser);
-
-      if (targetUser && profiles[targetUser]) {
-        const prof = profiles[targetUser];
-        els.userProfileIdInput.value = prof.label || targetUser;
-        els.apiKeyInput.value = prof.apiKey || '';
-        const meta = prof.apiKey && typeof prof.expiresAt === 'number'
-          ? {
-              createdAt: prof.createdAt || Date.now(),
-              expiresAt: prof.expiresAt,
-              validitySeconds: prof.validitySeconds || API_KEY_VALIDITY_SECONDS,
-              renewedAt: prof.renewedAt || null,
-            }
-          : null;
-        updateApiKeyStatusUi(prof.apiKey || '', meta);
-      } else {
-        updateApiKeyStatusUi('', null);
       }
 
-      bindEvents();
+      function getCurrentApiKey() {
+        const directKey = (els.apiKeyInput ? els.apiKeyInput.value : "").trim();
+        if (directKey) return directKey;
+        const prof = state.profiles[state.activeProfileId];
+        return prof && prof.apiKey ? prof.apiKey.trim() : "";
+      }
 
-      // Toujours afficher immédiatement des données locales afin de ne jamais laisser l'écran vide
-      state.rawRecords = generateRiorgesSampleData(state.stationId);
-      state.dataSourceLabel = `Exemple station ${state.stationId}`;
-      recalculateAll();
+      function hasValidApiKey() {
+        const key = getCurrentApiKey();
+        if (!key) return false;
+        const prof = state.profiles[state.activeProfileId];
+        if (prof && prof.apiKey === key) {
+          return getProfileValidity(prof).status !== "expired";
+        }
+        return true;
+      }
 
-      // Lance automatiquement la récupération DPClim si une clé API est déjà configurée
-      if (els.apiKeyInput && els.apiKeyInput.value.trim()) {
-        scheduleAutoSync({ debounceMs: 400, forceLocalRefresh: false });
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      /* ============================================================
+         PRÉFÉRENCES (DÉPARTEMENT, STATION, BASE)
+      ============================================================ */
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(STORAGE_PREFS_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch {
+          return {};
+        }
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(
+            STORAGE_PREFS_KEY,
+            JSON.stringify({
+              department: els.departmentSelect.value,
+              stationId: els.stationSelect.value,
+              baseTemp: parseFloat(els.baseTempInput.value) || 18
+            })
+          );
+        } catch (err) {
+          console.warn("Impossible de sauvegarder les préférences :", err);
+        }
+      }
+
+      /* ============================================================
+         FORMULE COSTIC (PROFESSIONNELS DE L'ÉNERGIE)
+      ============================================================ */
+      function computeCosticDay(tn, tx, baseTemp) {
+        if (Number.isNaN(tn) || Number.isNaN(tx)) return null;
+        const minT = Math.min(tn, tx);
+        const maxT = Math.max(tn, tx);
+        const tmoy = (minT + maxT) / 2;
+
+        let dju = 0;
+        let caseLabel = "";
+
+        if (baseTemp <= minT) {
+          dju = 0;
+          caseLabel = "Tbase ≤ Tn (pas de chauffe)";
+        } else if (baseTemp >= maxT) {
+          dju = baseTemp - tmoy;
+          caseLabel = "Tbase ≥ Tx (chauffe continue)";
+        } else {
+          // Tn < Tbase < Tx
+          const span = maxT - minT;
+          const ratio = span > 0 ? (baseTemp - minT) / span : 0;
+          dju = (baseTemp - minT) * (0.08 + 0.42 * ratio);
+          caseLabel = "Tn < Tbase < Tx (formule COSTIC)";
+        }
+
+        return {
+          tn: minT,
+          tx: maxT,
+          tmoy,
+          dju: Math.max(0, dju),
+          caseLabel
+        };
+      }
+
+      /* ============================================================
+         DONNÉES DE DÉMONSTRATION RÉALISTES (ROANNE / RIORGES)
+      ============================================================ */
+      function generateDemoData(stationId, startISO, endISO) {
+        const records = [];
+        const start = new Date(startISO + "T00:00:00");
+        const end = new Date(endISO + "T00:00:00");
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+          return records;
+        }
+
+        // Décalage déterministe léger par station pour voir la variation en mode démo
+        let seed = 0;
+        for (let i = 0; i < stationId.length; i++) {
+          seed = (seed * 31 + stationId.charCodeAt(i)) % 1000;
+        }
+        const stationOffset = ((seed % 30) - 15) / 10; // -1.5°C à +1.4°C
+
+        const cursor = new Date(start);
+        let guard = 0;
+        while (cursor <= end && guard < 1100) {
+          const dayOfYear = Math.floor((cursor - new Date(cursor.getFullYear(), 0, 0)) / MS_PER_DAY);
+          // Courbe saisonnière typique climat semi-continental (Roanne)
+          const seasonal = 11.2 - 8.5 * Math.cos(((dayOfYear - 15) / 365) * 2 * Math.PI);
+          const wave = Math.sin(dayOfYear * 0.45 + seed * 0.1) * 2.4 + Math.cos(dayOfYear * 1.15) * 1.3;
+          const amplitude = 7.5 + 2.5 * Math.sin(((dayOfYear - 90) / 365) * 2 * Math.PI);
+
+          const tmoy = seasonal + wave + stationOffset;
+          const tn = Math.round((tmoy - amplitude / 2) * 10) / 10;
+          const tx = Math.round((tmoy + amplitude / 2) * 10) / 10;
+
+          records.push({
+            date: formatDateISO(cursor),
+            tn,
+            tx
+          });
+
+          cursor.setDate(cursor.getDate() + 1);
+          guard++;
+        }
+        return records;
+      }
+
+      /* ============================================================
+         PARSING CSV MÉTÉO-FRANCE DPCLIM
+      ============================================================ */
+      function parseDpclimCsv(csvText) {
+        const lines = csvText
+          .replace(/\r\n/g, "\n")
+          .replace(/\r/g, "\n")
+          .split("\n")
+          .filter((l) => l.trim().length > 0);
+
+        if (lines.length < 2) return [];
+
+        const sep = lines[0].includes(";") ? ";" : ",";
+        const headers = lines[0].split(sep).map((h) => h.trim().replace(/^"|"$/g, "").toUpperCase());
+
+        const dateIdx = headers.findIndex((h) => ["DATE", "AAAAMMJJ", "DATE_OBS"].includes(h));
+        const tnIdx = headers.findIndex((h) => h === "TN" || h === "TMIN");
+        const txIdx = headers.findIndex((h) => h === "TX" || h === "TMAX");
+
+        if (dateIdx === -1 || tnIdx === -1 || txIdx === -1) {
+          throw new Error("Colonnes DATE / TN / TX introuvables dans le fichier CSV.");
+        }
+
+        const out = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ""));
+          const rawDate = cols[dateIdx] || "";
+          let isoDate = "";
+
+          if (/^\d{8}$/.test(rawDate)) {
+            isoDate = `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`;
+          } else if (/^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
+            isoDate = rawDate.slice(0, 10);
+          } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawDate)) {
+            const [d, m, y] = rawDate.split("/");
+            isoDate = `${y}-${m}-${d}`;
+          }
+
+          const tn = parseFloat((cols[tnIdx] || "").replace(",", "."));
+          const tx = parseFloat((cols[txIdx] || "").replace(",", "."));
+
+          if (isoDate && !Number.isNaN(tn) && !Number.isNaN(tx)) {
+            out.push({ date: isoDate, tn, tx });
+          }
+        }
+
+        out.sort((a, b) => a.date.localeCompare(b.date));
+        return out;
+      }
+
+      /* ============================================================
+         APPELS API MÉTÉO-FRANCE DPCLIM (AUTOMATISÉS + POLLING)
+      ============================================================ */
+      async function loadStationsForDepartment(deptCode, preferredStationId = "") {
+        const apiKey = getCurrentApiKey();
+        const fallback = FALLBACK_STATIONS[deptCode] || [];
+
+        if (!apiKey) {
+          populateStationSelect(fallback, deptCode, preferredStationId);
+          return;
+        }
+
+        if (state.stationsByDept[deptCode] && state.stationsByDept[deptCode].length > 0) {
+          populateStationSelect(state.stationsByDept[deptCode], deptCode, preferredStationId);
+          return;
+        }
+
+        try {
+          const url = `${API_BASE}/liste-stations/quotidienne?id-departement=${encodeURIComponent(deptCode)}`;
+          const res = await fetch(url, {
+            headers: {
+              apikey: apiKey,
+              accept: "application/json"
+            }
+          });
+
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+
+          const data = await res.json();
+          const stations = (Array.isArray(data) ? data : [])
+            .filter((s) => s && (s.id || s.posteOuvert !== false))
+            .map((s) => ({
+              id: String(s.id),
+              nom: s.nom || s.id,
+              ouverte: s.posteOuvert !== false
+            }))
+            .sort((a, b) => {
+              if (a.ouverte !== b.ouverte) return a.ouverte ? -1 : 1;
+              return a.nom.localeCompare(b.nom, "fr");
+            });
+
+          if (stations.length > 0) {
+            state.stationsByDept[deptCode] = stations;
+            populateStationSelect(stations, deptCode, preferredStationId);
+            return;
+          }
+        } catch (err) {
+          console.warn("Chargement liste stations DPClim impossible, utilisation secours :", err);
+        }
+
+        populateStationSelect(fallback, deptCode, preferredStationId);
+      }
+
+      function populateStationSelect(stations, deptCode, preferredStationId) {
+        const select = els.stationSelect;
+        if (!select) return;
+        select.innerHTML = "";
+
+        const list = stations.length > 0
+          ? stations
+          : [{ id: `${deptCode}000001`, nom: `Station par défaut (${deptCode})` }];
+
+        list.forEach((st) => {
+          const opt = document.createElement("option");
+          opt.value = st.id;
+          const closedTag = st.ouverte === false ? " [fermée]" : "";
+          opt.textContent = `${st.nom} (${st.id})${closedTag}`;
+          select.appendChild(opt);
+        });
+
+        if (preferredStationId && list.some((s) => s.id === preferredStationId)) {
+          select.value = preferredStationId;
+        } else if (deptCode === "42" && list.some((s) => s.id === "42253001")) {
+          select.value = "42253001";
+        } else {
+          select.value = list[0].id;
+        }
+
+        updateHeaderBadges();
+      }
+
+      function sleep(ms, signal) {
+        return new Promise((resolve, reject) => {
+          const id = setTimeout(resolve, ms);
+          if (signal) {
+            signal.addEventListener("abort", () => {
+              clearTimeout(id);
+              reject(new DOMException("Aborted", "AbortError"));
+            }, { once: true });
+          }
+        });
+      }
+
+      async function fetchDpclimData(stationId, startISO, endISO, requestToken, signal) {
+        const apiKey = getCurrentApiKey();
+        const dateDeb = `${startISO}T00:00:00Z`;
+        const dateFin = `${endISO}T23:59:59Z`;
+
+        const stationLabel = els.stationSelect.options[els.stationSelect.selectedIndex]?.text || stationId;
+        setStatus(
+          "loading",
+          `Commande DPClim en cours pour ${stationLabel} (${formatDateFR(startISO)} → ${formatDateFR(endISO)})…`,
+          true
+        );
+
+        // Étape 1 : création de la commande asynchrone
+        const cmdUrl =
+          `${API_BASE}/commande-station/quotidienne` +
+          `?id-station=${encodeURIComponent(stationId)}` +
+          `&date-deb-periode=${encodeURIComponent(dateDeb)}` +
+          `&date-fin-periode=${encodeURIComponent(dateFin)}`;
+
+        const cmdRes = await fetch(cmdUrl, {
+          headers: {
+            apikey: apiKey,
+            accept: "application/json"
+          },
+          signal
+        });
+
+        if (cmdRes.status === 401 || cmdRes.status === 403) {
+          throw new Error("Clé API refusée ou expirée (HTTP " + cmdRes.status + "). Vérifiez votre clé Météo-France en haut de la page.");
+        }
+
+        if (!cmdRes.ok) {
+          const errTxt = await cmdRes.text().catch(() => "");
+          throw new Error(`Erreur lors de la création de commande (HTTP ${cmdRes.status})${errTxt ? " : " + errTxt.slice(0, 140) : ""}`);
+        }
+
+        const cmdJson = await cmdRes.json();
+        const orderId =
+          cmdJson?.elaboreProduitAvecDemandeResponse?.return ||
+          cmdJson?.idCmde ||
+          cmdJson?.id ||
+          "";
+
+        if (!orderId) {
+          throw new Error("Identifiant de commande DPClim non retourné par l'API.");
+        }
+
+        // Étape 2 : polling automatique du fichier CSV
+        let notFoundRetries = 0;
+        for (let attempt = 1; attempt <= POLL_MAX_ATTEMPTS; attempt++) {
+          if (requestToken !== state.activeRequestToken) return null;
+
+          // Petite pause avant le premier essai pour laisser le temps au serveur
+          await sleep(attempt === 1 ? 1200 : POLL_INTERVAL_MS, signal);
+          if (requestToken !== state.activeRequestToken) return null;
+
+          setStatus(
+            "loading",
+            `Récupération des données Météo-France en cours (commande ${orderId} — essai ${attempt}/${POLL_MAX_ATTEMPTS})…`,
+            true
+          );
+
+          const fileUrl = `${API_BASE}/commande/fichier?id-cmde=${encodeURIComponent(orderId)}`;
+          const fileRes = await fetch(fileUrl, {
+            headers: {
+              apikey: apiKey,
+              accept: "*/*"
+            },
+            signal
+          });
+
+          if (fileRes.status === 200 || fileRes.status === 201) {
+            const csvText = await fileRes.text();
+            const parsed = parseDpclimCsv(csvText);
+            if (parsed.length === 0) {
+              throw new Error("Le fichier renvoyé par Météo-France ne contient aucun relevé Tn/Tx exploitable sur cette période.");
+            }
+            return parsed;
+          }
+
+          if (fileRes.status === 204) {
+            // Encore en cours de génération côté Météo-France
+            continue;
+          }
+
+          if (fileRes.status === 404) {
+            const body = await fileRes.text().catch(() => "");
+            const lower = body.toLowerCase();
+            // Si le serveur annonce explicitement une production en échec, inutile d'attendre plus longtemps
+            if (lower.includes("echec") || lower.includes("échec") || lower.includes("aucune donn")) {
+              throw new Error("Aucune donnée disponible sur Météo-France pour cette station sur la période sélectionnée.");
+            }
+            notFoundRetries++;
+            if (notFoundRetries >= 4) {
+              throw new Error("Aucune donnée disponible pour cette station ou cette période (HTTP 404).");
+            }
+            continue;
+          }
+
+          if (fileRes.status === 401 || fileRes.status === 403) {
+            throw new Error("Authentification refusée lors du téléchargement (HTTP " + fileRes.status + ").");
+          }
+
+          throw new Error(`Erreur de récupération du fichier (HTTP ${fileRes.status}).`);
+        }
+
+        throw new Error("Délai d'attente dépassé : Météo-France met trop de temps à préparer le fichier. Réessayez dans quelques instants.");
+      }
+
+      /* ============================================================
+         ORCHESTRATION AUTOMATIQUE (DEBOUNCE + ANNULATION)
+      ============================================================ */
+      function scheduleAutoSync(immediate = false) {
+        if (state.debounceTimer) {
+          clearTimeout(state.debounceTimer);
+          state.debounceTimer = null;
+        }
+        if (immediate) {
+          runDataSync();
+        } else {
+          state.debounceTimer = setTimeout(runDataSync, DEBOUNCE_DELAY_MS);
+        }
+      }
+
+      async function runDataSync() {
+        const stationId = els.stationSelect.value;
+        const startISO = els.startDateInput.value;
+        const endISO = els.endDateInput.value;
+
+        savePrefs();
+        updateHeaderBadges();
+
+        if (!startISO || !endISO) {
+          setStatus("warning", "Veuillez renseigner une date de début et une date de fin.", false);
+          return;
+        }
+
+        if (startISO > endISO) {
+          setStatus("warning", "La date de début doit être antérieure ou égale à la date de fin.", false);
+          return;
+        }
+
+        // Annule toute requête précédente en vol
+        if (state.activeAbortController) {
+          state.activeAbortController.abort();
+        }
+        const abortController = new AbortController();
+        state.activeAbortController = abortController;
+        const requestToken = ++state.activeRequestToken;
+
+        // Cas 1 : pas de clé API valide → mode démonstration instantané
+        if (!hasValidApiKey()) {
+          state.dataSourceMode = "demo";
+          state.rawRecords = generateDemoData(stationId, startISO, endISO);
+          recalculateAndRender();
+          setStatus(
+            "warning",
+            "Mode démonstration actif (données simulées). Enregistrez votre clé API Météo-France en haut de page pour récupérer les relevés réels.",
+            false
+          );
+          return;
+        }
+
+        // Cas 2 : appel réel DPClim (on conserve les résultats actuels visibles pendant le chargement)
+        els.resultsZone.classList.add("is-updating");
+        try {
+          const records = await fetchDpclimData(stationId, startISO, endISO, requestToken, abortController.signal);
+          if (requestToken !== state.activeRequestToken || !records) return;
+
+          state.dataSourceMode = "api";
+          state.rawRecords = records;
+          recalculateAndRender();
+          setStatus(
+            "success",
+            `Données Météo-France synchronisées : ${records.length} jours récupérés pour la station ${stationId} (${formatDateFR(startISO)} → ${formatDateFR(endISO)}).`,
+            false
+          );
+        } catch (err) {
+          if (err.name === "AbortError" || requestToken !== state.activeRequestToken) {
+            return;
+          }
+          // Erreur non bloquante : on préserve les résultats précédemment affichés
+          setStatus("error", err.message || "Erreur lors de la synchronisation avec Météo-France.", false);
+        } finally {
+          if (requestToken === state.activeRequestToken) {
+            els.resultsZone.classList.remove("is-updating");
+          }
+        }
+      }
+
+      /* ============================================================
+         CALCUL & AFFICHAGE DES RÉSULTATS
+      ============================================================ */
+      function recalculateAndRender() {
+        const baseTemp = parseFloat(els.baseTempInput.value);
+        const safeBase = Number.isNaN(baseTemp) ? 18 : baseTemp;
+        const startISO = els.startDateInput.value;
+        const endISO = els.endDateInput.value;
+
+        // Filtrage strict sur la plage de dates sélectionnée
+        const filtered = state.rawRecords.filter((r) => {
+          if (startISO && r.date < startISO) return false;
+          if (endISO && r.date > endISO) return false;
+          return true;
+        });
+
+        const computed = [];
+        for (const r of filtered) {
+          const res = computeCosticDay(r.tn, r.tx, safeBase);
+          if (res) {
+            computed.push({
+              date: r.date,
+              ...res
+            });
+          }
+        }
+
+        state.computedRecords = computed;
+        updateHeaderBadges();
+        renderKPIs(computed, safeBase);
+        renderMonthlyTable(computed);
+        renderDailyTable(computed);
+        renderChart(computed, safeBase);
+      }
+
+      function updateHeaderBadges() {
+        if (els.dataModeBadge) {
+          if (state.dataSourceMode === "api") {
+            els.dataModeBadge.textContent = "API Météo-France (données réelles)";
+          } else if (state.dataSourceMode === "csv") {
+            els.dataModeBadge.textContent = "Fichier CSV importé";
+          } else {
+            els.dataModeBadge.textContent = "Mode démonstration";
+          }
+        }
+        if (els.activeStationBadge && els.stationSelect) {
+          const label = els.stationSelect.options[els.stationSelect.selectedIndex]?.text || els.stationSelect.value || "—";
+          els.activeStationBadge.textContent = label;
+        }
+      }
+
+      function renderKPIs(records, baseTemp) {
+        els.kpiBaseInfo.textContent = `Base ${fmtNum(baseTemp, 1)} °C — Méthode COSTIC`;
+
+        if (records.length === 0) {
+          els.kpiTotalDju.textContent = "0,0";
+          els.kpiDaysCount.textContent = "0";
+          els.kpiHeatingDays.textContent = "Aucune donnée sur la période";
+          els.kpiAvgDju.textContent = "—";
+          els.kpiMaxDju.textContent = "Pic journalier : —";
+          els.kpiMeanTemp.textContent = "—";
+          els.kpiMinMaxTemp.textContent = "Min Tn : — | Max Tx : —";
+          return;
+        }
+
+        let totalDju = 0;
+        let heatingDays = 0;
+        let maxDju = -1;
+        let maxDjuDate = "";
+        let sumTmoy = 0;
+        let minTn = Infinity;
+        let maxTx = -Infinity;
+
+        for (const r of records) {
+          totalDju += r.dju;
+          if (r.dju > 0) heatingDays++;
+          if (r.dju > maxDju) {
+            maxDju = r.dju;
+            maxDjuDate = r.date;
+          }
+          sumTmoy += r.tmoy;
+          if (r.tn < minTn) minTn = r.tn;
+          if (r.tx > maxTx) maxTx = r.tx;
+        }
+
+        els.kpiTotalDju.textContent = fmtNum(totalDju, 1);
+        els.kpiDaysCount.textContent = String(records.length);
+        els.kpiHeatingDays.textContent = `${heatingDays} jour${heatingDays > 1 ? "s" : ""} de chauffe (DJU > 0)`;
+        els.kpiAvgDju.textContent = fmtNum(totalDju / records.length, 2);
+        els.kpiMaxDju.textContent = `Pic : ${fmtNum(maxDju, 1)} DJU le ${formatDateFR(maxDjuDate)}`;
+        els.kpiMeanTemp.textContent = `${fmtNum(sumTmoy / records.length, 1)} °C`;
+        els.kpiMinMaxTemp.textContent = `Min Tn : ${fmtNum(minTn, 1)} °C | Max Tx : ${fmtNum(maxTx, 1)} °C`;
+      }
+
+      function aggregateMonthly(records) {
+        const map = new Map();
+        for (const r of records) {
+          const ym = r.date.slice(0, 7);
+          if (!map.has(ym)) {
+            map.set(ym, { ym, days: 0, sumTn: 0, sumTx: 0, sumTmoy: 0, sumDju: 0 });
+          }
+          const m = map.get(ym);
+          m.days++;
+          m.sumTn += r.tn;
+          m.sumTx += r.tx;
+          m.sumTmoy += r.tmoy;
+          m.sumDju += r.dju;
+        }
+        return Array.from(map.values()).sort((a, b) => a.ym.localeCompare(b.ym));
+      }
+
+      function renderMonthlyTable(records) {
+        const tbody = els.monthlyTableBody;
+        if (!tbody) return;
+        const months = aggregateMonthly(records);
+
+        if (months.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">Aucune donnée disponible.</td></tr>';
+          return;
+        }
+
+        let totalDays = 0;
+        let totalDju = 0;
+        const rowsHtml = months.map((m) => {
+          totalDays += m.days;
+          totalDju += m.sumDju;
+          return `
+            <tr>
+              <td><strong>${escapeHtml(formatMonthFR(m.ym))}</strong></td>
+              <td class="num">${m.days}</td>
+              <td class="num">${fmtNum(m.sumTn / m.days, 1)}</td>
+              <td class="num">${fmtNum(m.sumTx / m.days, 1)}</td>
+              <td class="num">${fmtNum(m.sumTmoy / m.days, 1)}</td>
+              <td class="num dju-cell">${fmtNum(m.sumDju, 1)}</td>
+            </tr>
+          `;
+        });
+
+        rowsHtml.push(`
+          <tr style="background:#f8fafc; font-weight:700;">
+            <td>Total période</td>
+            <td class="num">${totalDays}</td>
+            <td class="num">—</td>
+            <td class="num">—</td>
+            <td class="num">—</td>
+            <td class="num dju-cell">${fmtNum(totalDju, 1)}</td>
+          </tr>
+        `);
+
+        tbody.innerHTML = rowsHtml.join("");
+      }
+
+      function renderDailyTable(records) {
+        const tbody = els.dailyTableBody;
+        if (!tbody) return;
+
+        if (records.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">Aucune donnée disponible.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = records
+          .map(
+            (r) => `
+            <tr>
+              <td>${formatDateFR(r.date)}</td>
+              <td class="num">${fmtNum(r.tn, 1)}</td>
+              <td class="num">${fmtNum(r.tx, 1)}</td>
+              <td class="num">${fmtNum(r.tmoy, 1)}</td>
+              <td style="color:#64748b; font-size:0.82rem;">${escapeHtml(r.caseLabel)}</td>
+              <td class="num dju-cell">${fmtNum(r.dju, 2)}</td>
+            </tr>
+          `
+          )
+          .join("");
+      }
+
+      function renderChart(records, baseTemp) {
+        if (!els.djuChart || typeof Chart === "undefined") return;
+
+        if (state.chartInstance) {
+          state.chartInstance.destroy();
+          state.chartInstance = null;
+        }
+
+        const ctx = els.djuChart.getContext("2d");
+
+        if (state.chartMode === "monthly") {
+          const months = aggregateMonthly(records);
+          els.chartTitle.textContent = "Cumul mensuel des DJU COSTIC";
+
+          state.chartInstance = new Chart(ctx, {
+            type: "bar",
+            data: {
+              labels: months.map((m) => formatMonthFR(m.ym)),
+              datasets: [
+                {
+                  label: "DJU COSTIC mensuel",
+                  data: months.map((m) => Number(m.sumDju.toFixed(1))),
+                  backgroundColor: "rgba(234, 88, 12, 0.78)",
+                  borderColor: "#ea580c",
+                  borderWidth: 1,
+                  borderRadius: 6,
+                  yAxisID: "yDju"
+                },
+                {
+                  type: "line",
+                  label: "Tmoy mensuelle (°C)",
+                  data: months.map((m) => Number((m.sumTmoy / m.days).toFixed(1))),
+                  borderColor: "#1d4ed8",
+                  backgroundColor: "#1d4ed8",
+                  tension: 0.25,
+                  borderWidth: 2,
+                  pointRadius: 4,
+                  yAxisID: "yTemp"
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: "index", intersect: false },
+              scales: {
+                yDju: {
+                  type: "linear",
+                  position: "left",
+                  beginAtZero: true,
+                  title: { display: true, text: "DJU COSTIC" }
+                },
+                yTemp: {
+                  type: "linear",
+                  position: "right",
+                  grid: { drawOnChartArea: false },
+                  title: { display: true, text: "Température (°C)" }
+                }
+              }
+            }
+          });
+          return;
+        }
+
+        // Mode journalier
+        els.chartTitle.textContent = "Évolution journalière des DJU COSTIC et des températures (Tn / Tx)";
+
+        state.chartInstance = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels: records.map((r) => formatDateFR(r.date)),
+            datasets: [
+              {
+                label: "DJU COSTIC",
+                data: records.map((r) => Number(r.dju.toFixed(2))),
+                backgroundColor: "rgba(234, 88, 12, 0.65)",
+                borderColor: "#ea580c",
+                borderWidth: 1,
+                borderRadius: 3,
+                yAxisID: "yDju",
+                order: 3
+              },
+              {
+                type: "line",
+                label: "Tn (°C)",
+                data: records.map((r) => r.tn),
+                borderColor: "#0284c7",
+                backgroundColor: "#0284c7",
+                borderWidth: 1.8,
+                pointRadius: records.length > 60 ? 0 : 2.5,
+                tension: 0.2,
+                yAxisID: "yTemp",
+                order: 2
+              },
+              {
+                type: "line",
+                label: "Tx (°C)",
+                data: records.map((r) => r.tx),
+                borderColor: "#dc2626",
+                backgroundColor: "#dc2626",
+                borderWidth: 1.8,
+                pointRadius: records.length > 60 ? 0 : 2.5,
+                tension: 0.2,
+                yAxisID: "yTemp",
+                order: 1
+              },
+              {
+                type: "line",
+                label: `Base (${fmtNum(baseTemp, 1)} °C)`,
+                data: records.map(() => baseTemp),
+                borderColor: "#475569",
+                borderDash: [6, 4],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                fill: false,
+                yAxisID: "yTemp",
+                order: 0
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            scales: {
+              yDju: {
+                type: "linear",
+                position: "left",
+                beginAtZero: true,
+                title: { display: true, text: "DJU COSTIC" }
+              },
+              yTemp: {
+                type: "linear",
+                position: "right",
+                grid: { drawOnChartArea: false },
+                title: { display: true, text: "Température (°C)" }
+              }
+            }
+          }
+        });
+      }
+
+      /* ============================================================
+         EXPORT CSV DES RÉSULTATS
+      ============================================================ */
+      function exportResultsCsv() {
+        if (!state.computedRecords.length) {
+          setStatus("warning", "Aucun résultat à exporter.", false);
+          return;
+        }
+        const stationId = els.stationSelect.value || "station";
+        const baseTemp = parseFloat(els.baseTempInput.value) || 18;
+        const header = "Date;Tn_C;Tx_C;Tmoy_C;Base_C;DJU_COSTIC;Cas_COSTIC\n";
+        const rows = state.computedRecords
+          .map(
+            (r) =>
+              `${r.date};${r.tn.toFixed(1).replace(".", ",")};${r.tx.toFixed(1).replace(".", ",")};${r.tmoy.toFixed(2).replace(".", ",")};${baseTemp.toFixed(1).replace(".", ",")};${r.dju.toFixed(2).replace(".", ",")};"${r.caseLabel}"`
+          )
+          .join("\n");
+
+        const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `DJU_COSTIC_${stationId}_${els.startDateInput.value}_${els.endDateInput.value}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      /* ============================================================
+         ÉCOUTEURS D'ÉVÉNEMENTS
+      ============================================================ */
+      function bindEvents() {
+        // Afficher / Masquer la clé API
+        els.toggleApiKeyBtn.addEventListener("click", () => {
+          const isPwd = els.apiKeyInput.type === "password";
+          els.apiKeyInput.type = isPwd ? "text" : "password";
+          els.eyeIconShow.classList.toggle("hidden", isPwd);
+          els.eyeIconHide.classList.toggle("hidden", !isPwd);
+        });
+
+        // Changement de profil enregistré
+        els.userProfileSelect.addEventListener("change", async () => {
+          const selectedId = els.userProfileSelect.value;
+          state.activeProfileId = selectedId;
+          if (selectedId && state.profiles[selectedId]) {
+            const p = state.profiles[selectedId];
+            els.userIdentifierInput.value = p.id;
+            els.apiKeyInput.value = p.apiKey;
+            updateApiValidityUI(p);
+          } else {
+            els.userIdentifierInput.value = "";
+            els.apiKeyInput.value = "";
+            updateApiValidityUI(null);
+          }
+          saveProfilesToStorage();
+          await loadStationsForDepartment(els.departmentSelect.value, els.stationSelect.value);
+          scheduleAutoSync(true);
+        });
+
+        // Enregistrer / Renouveler la clé API (6 mois)
+        els.saveProfileBtn.addEventListener("click", async () => {
+          const id = els.userIdentifierInput.value.trim();
+          const apiKey = els.apiKeyInput.value.trim();
+
+          if (!id) {
+            setStatus("warning", "Veuillez saisir un identifiant ou une adresse e-mail pour enregistrer le profil.", false);
+            els.userIdentifierInput.focus();
+            return;
+          }
+          if (!apiKey) {
+            setStatus("warning", "Veuillez coller votre clé API Météo-France avant d'enregistrer.", false);
+            els.apiKeyInput.focus();
+            return;
+          }
+
+          const now = Date.now();
+          state.profiles[id] = {
+            id,
+            apiKey,
+            savedAt: now,
+            expiresAt: now + KEY_VALIDITY_DAYS * MS_PER_DAY
+          };
+          state.activeProfileId = id;
+          saveProfilesToStorage();
+          refreshProfileUI();
+
+          // Recharge la liste officielle des stations pour le département courant puis synchronise
+          delete state.stationsByDept[els.departmentSelect.value];
+          await loadStationsForDepartment(els.departmentSelect.value, els.stationSelect.value);
+          scheduleAutoSync(true);
+        });
+
+        // Supprimer le profil sélectionné
+        els.deleteProfileBtn.addEventListener("click", () => {
+          const id = els.userProfileSelect.value || els.userIdentifierInput.value.trim();
+          if (!id || !state.profiles[id]) {
+            setStatus("warning", "Aucun profil enregistré sélectionné à supprimer.", false);
+            return;
+          }
+          delete state.profiles[id];
+          const remaining = Object.keys(state.profiles);
+          state.activeProfileId = remaining[0] || "";
+          saveProfilesToStorage();
+          refreshProfileUI();
+          if (!state.activeProfileId) {
+            els.userIdentifierInput.value = "";
+            els.apiKeyInput.value = "";
+          }
+          setStatus("success", `Profil « ${id} » supprimé.`, false);
+          scheduleAutoSync(true);
+        });
+
+        // Département → charge les stations du département puis synchronise automatiquement
+        els.departmentSelect.addEventListener("change", async () => {
+          await loadStationsForDepartment(els.departmentSelect.value);
+          scheduleAutoSync(false);
+        });
+
+        // Station / Dates → synchronisation automatique (sans clic supplémentaire)
+        els.stationSelect.addEventListener("change", () => scheduleAutoSync(false));
+        els.startDateInput.addEventListener("change", () => scheduleAutoSync(false));
+        els.endDateInput.addEventListener("change", () => scheduleAutoSync(false));
+
+        // Température de base → recalcul immédiat côté client (sans rappeler l'API)
+        els.baseTempInput.addEventListener("input", () => {
+          savePrefs();
+          recalculateAndRender();
+        });
+
+        // Bouton Actualiser manuel (facultatif)
+        els.refreshNowBtn.addEventListener("click", () => scheduleAutoSync(true));
+
+        // Périodes rapides
+        document.querySelectorAll(".chip[data-period]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const type = btn.getAttribute("data-period");
+            const now = new Date();
+            const endStr = formatDateISO(now);
+            let startStr = endStr;
+
+            if (type === "30d") {
+              const d = new Date(now);
+              d.setDate(d.getDate() - 30);
+              startStr = formatDateISO(d);
+            } else if (type === "month") {
+              startStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+            } else if (type === "season") {
+              const y = now.getMonth() + 1 >= 10 ? now.getFullYear() : now.getFullYear() - 1;
+              startStr = `${y}-10-01`;
+            } else if (type === "year") {
+              startStr = `${now.getFullYear()}-01-01`;
+            }
+
+            els.startDateInput.value = startStr;
+            els.endDateInput.value = endStr;
+            scheduleAutoSync(true);
+          });
+        });
+
+        // Import CSV manuel en secours
+        els.csvImportInput.addEventListener("change", (ev) => {
+          const file = ev.target.files && ev.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = parseDpclimCsv(String(reader.result || ""));
+              if (!parsed.length) {
+                setStatus("error", "Aucune ligne Tn/Tx valide trouvée dans ce CSV.", false);
+                return;
+              }
+              state.dataSourceMode = "csv";
+              state.rawRecords = parsed;
+              els.startDateInput.value = parsed[0].date;
+              els.endDateInput.value = parsed[parsed.length - 1].date;
+              recalculateAndRender();
+              setStatus("success", `CSV importé : ${parsed.length} jours chargés (${file.name}).`, false);
+            } catch (err) {
+              setStatus("error", err.message || "Impossible de lire le fichier CSV.", false);
+            } finally {
+              ev.target.value = "";
+            }
+          };
+          reader.readAsText(file, "UTF-8");
+        });
+
+        // Bascule graphique Journalier / Mensuel
+        els.chartModeDaily.addEventListener("click", () => {
+          state.chartMode = "daily";
+          els.chartModeDaily.classList.add("active");
+          els.chartModeMonthly.classList.remove("active");
+          renderChart(state.computedRecords, parseFloat(els.baseTempInput.value) || 18);
+        });
+
+        els.chartModeMonthly.addEventListener("click", () => {
+          state.chartMode = "monthly";
+          els.chartModeMonthly.classList.add("active");
+          els.chartModeDaily.classList.remove("active");
+          renderChart(state.computedRecords, parseFloat(els.baseTempInput.value) || 18);
+        });
+
+        // Export CSV
+        els.exportCsvBtn.addEventListener("click", exportResultsCsv);
+      }
+
+      /* ============================================================
+         INITIALISATION
+      ============================================================ */
+      async function init() {
+        // 1. Départements
+        DEPARTMENTS.forEach(([code, label]) => {
+          const opt = document.createElement("option");
+          opt.value = code;
+          opt.textContent = label;
+          els.departmentSelect.appendChild(opt);
+        });
+
+        // 2. Profils & Préférences
+        loadProfilesFromStorage();
+        refreshProfileUI();
+
+        const prefs = loadPrefs();
+        const dept = prefs.department || "42";
+        const preferredStation = prefs.stationId || "42253001";
+        els.departmentSelect.value = dept;
+        els.baseTempInput.value = prefs.baseTemp || 18;
+
+        // 3. Dates par défaut (fin = aujourd'hui)
+        els.endDateInput.value = todayISO();
+        els.startDateInput.value = getDefaultStartDate();
+
+        // 4. Écouteurs & Stations
+        bindEvents();
+        await loadStationsForDepartment(dept, preferredStation);
+
+        // 5. Premier calcul / synchronisation automatique
+        runDataSync();
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
       }
     })();
   </script>
