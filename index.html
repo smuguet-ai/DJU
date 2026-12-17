@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Simulateur DJU COSTIC — API Météo-France DPClim</title>
+  <title>Calculateur DJU COSTIC — API Météo-France DPClim</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     :root {
@@ -577,7 +577,7 @@
     <!-- EN-TÊTE -->
     <header class="app-header">
       <div>
-        <h1>Simulateur DJU — Méthode COSTIC</h1>
+        <h1>Calculateur DJU — Méthode COSTIC</h1>
         <p>Calcul des Degrés-Jours Unifiés (Professionnels de l'énergie) via l'API Météo-France DPClim</p>
       </div>
       <div class="header-badges">
@@ -612,7 +612,7 @@
         </div>
 
         <div class="field">
-          <label for="apiKeyInput">Clé API DPClim (valable 6 mois)</label>
+          <label for="apiKeyInput">Clé API DPClim</label>
           <div class="input-group">
             <input
               type="password"
@@ -640,9 +640,21 @@
           </div>
         </div>
 
+        <div class="field">
+          <label for="apiValiditySecondsInput">Durée de validité (secondes)</label>
+          <input
+            type="number"
+            id="apiValiditySecondsInput"
+            value="94672800"
+            min="1"
+            step="1"
+            placeholder="ex. 94672800"
+          />
+        </div>
+
         <div class="btn-row">
           <button type="button" class="btn btn-primary" id="saveProfileBtn">
-            Enregistrer / Renouveler (6 mois)
+            Enregistrer / Renouveler
           </button>
           <button type="button" class="btn btn-danger-outline" id="deleteProfileBtn" title="Supprimer le profil sélectionné">
             Supprimer
@@ -824,7 +836,7 @@
       const API_BASE = "https://public-api.meteofrance.fr/public/DPClim/v1";
       const STORAGE_PROFILES_KEY = "dju_costic_profiles_v2";
       const STORAGE_PREFS_KEY = "dju_costic_prefs_v2";
-      const KEY_VALIDITY_DAYS = 180; // 6 mois
+      const DEFAULT_KEY_VALIDITY_SECONDS = 94672800; // 94 672 800 secondes (3 ans / 1095,75 j)
       const MS_PER_DAY = 86400000;
       const DEBOUNCE_DELAY_MS = 450;
       const POLL_INTERVAL_MS = 1800;
@@ -897,6 +909,7 @@
         userProfileSelect: document.getElementById("userProfileSelect"),
         userIdentifierInput: document.getElementById("userIdentifierInput"),
         apiKeyInput: document.getElementById("apiKeyInput"),
+        apiValiditySecondsInput: document.getElementById("apiValiditySecondsInput"),
         toggleApiKeyBtn: document.getElementById("toggleApiKeyBtn"),
         eyeIconShow: document.getElementById("eyeIconShow"),
         eyeIconHide: document.getElementById("eyeIconHide"),
@@ -1029,20 +1042,43 @@
         }
       }
 
+      function getConfiguredValiditySeconds() {
+        const raw = els.apiValiditySecondsInput ? parseFloat(els.apiValiditySecondsInput.value) : NaN;
+        if (!Number.isNaN(raw) && raw > 0) {
+          return Math.round(raw);
+        }
+        return DEFAULT_KEY_VALIDITY_SECONDS;
+      }
+
+      function formatDateTimeFR(ts) {
+        if (!ts || Number.isNaN(ts)) return "—";
+        const d = new Date(ts);
+        const datePart = formatDateFR(formatDateISO(d));
+        const timePart = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+        return `${datePart} à ${timePart}`;
+      }
+
       function getProfileValidity(profile) {
         if (!profile || !profile.apiKey) {
-          return { status: "missing", daysLeft: 0, expiresAt: null };
+          return { status: "missing", daysLeft: 0, secondsLeft: 0, validitySeconds: getConfiguredValiditySeconds(), expiresAt: null };
         }
-        const expiresAt = profile.expiresAt || (profile.savedAt + KEY_VALIDITY_DAYS * MS_PER_DAY);
+        const validitySeconds =
+          typeof profile.validitySeconds === "number" && profile.validitySeconds > 0
+            ? profile.validitySeconds
+            : getConfiguredValiditySeconds();
+        const savedAt = profile.savedAt || Date.now();
+        const expiresAt = profile.expiresAt || (savedAt + validitySeconds * 1000);
         const diffMs = expiresAt - Date.now();
+        const secondsLeft = Math.max(0, Math.floor(diffMs / 1000));
         const daysLeft = Math.ceil(diffMs / MS_PER_DAY);
-        if (daysLeft <= 0) {
-          return { status: "expired", daysLeft: 0, expiresAt };
+
+        if (diffMs <= 0) {
+          return { status: "expired", daysLeft: 0, secondsLeft: 0, validitySeconds, expiresAt };
         }
         if (daysLeft <= 15) {
-          return { status: "expiring", daysLeft, expiresAt };
+          return { status: "expiring", daysLeft, secondsLeft, validitySeconds, expiresAt };
         }
-        return { status: "valid", daysLeft, expiresAt };
+        return { status: "valid", daysLeft, secondsLeft, validitySeconds, expiresAt };
       }
 
       function refreshProfileUI() {
@@ -1063,9 +1099,18 @@
           const profile = state.profiles[state.activeProfileId];
           els.userIdentifierInput.value = profile.id;
           els.apiKeyInput.value = profile.apiKey;
+          if (els.apiValiditySecondsInput) {
+            els.apiValiditySecondsInput.value =
+              typeof profile.validitySeconds === "number" && profile.validitySeconds > 0
+                ? profile.validitySeconds
+                : DEFAULT_KEY_VALIDITY_SECONDS;
+          }
           updateApiValidityUI(profile);
         } else {
           els.userProfileSelect.value = "";
+          if (els.apiValiditySecondsInput && !els.apiValiditySecondsInput.value) {
+            els.apiValiditySecondsInput.value = DEFAULT_KEY_VALIDITY_SECONDS;
+          }
           updateApiValidityUI(null);
         }
       }
@@ -1080,25 +1125,27 @@
           badge.className = "pill pill-warning";
           badge.textContent = "Aucune clé enregistrée";
           meta.innerHTML =
-            "<span>Renseignez votre identifiant/e-mail et votre clé API DPClim pour charger les données réelles Météo-France (sauvegarde locale valable 6 mois).</span>";
+            `<span>Renseignez votre identifiant/e-mail, votre clé API DPClim et la durée en secondes (défaut : <code>${DEFAULT_KEY_VALIDITY_SECONDS.toLocaleString("fr-FR")}</code> s), puis cliquez sur <strong>Enregistrer / Renouveler</strong> pour calculer la date limite.</span>`;
           return;
         }
 
-        const expStr = formatDateFR(formatDateISO(new Date(v.expiresAt)));
-        const savedStr = formatDateFR(formatDateISO(new Date(profile.savedAt)));
+        const expDateStr = formatDateFR(formatDateISO(new Date(v.expiresAt)));
+        const expDateTimeStr = formatDateTimeFR(v.expiresAt);
+        const savedStr = formatDateTimeFR(profile.savedAt);
+        const secLabel = v.validitySeconds.toLocaleString("fr-FR");
 
         if (v.status === "expired") {
           badge.className = "pill pill-danger";
-          badge.textContent = `Clé expirée (le ${expStr})`;
-          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> — enregistrée le ${savedStr}. Renouvelez votre clé API sur le portail Météo-France puis cliquez sur <strong>Enregistrer / Renouveler</strong>.</span>`;
+          badge.textContent = `Date limite dépassée (${expDateStr})`;
+          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> • Durée : <code>${secLabel}</code> s • Enregistrée le ${savedStr} • <strong>Date limite : ${expDateTimeStr}</strong>.</span>`;
         } else if (v.status === "expiring") {
           badge.className = "pill pill-warning";
-          badge.textContent = `Expire dans ${v.daysLeft} j (le ${expStr})`;
-          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> — enregistrée le ${savedStr}. Pensez à renouveler votre clé bientôt.</span>`;
+          badge.textContent = `Expire dans ${v.daysLeft} j — Limite : ${expDateStr}`;
+          meta.innerHTML = `<span>Profil <strong>${escapeHtml(profile.id)}</strong> • Durée : <code>${secLabel}</code> s • Enregistrée le ${savedStr} • <strong>Date limite : ${expDateTimeStr}</strong>.</span>`;
         } else {
           badge.className = "pill pill-success";
-          badge.textContent = `Valide (${v.daysLeft} j restants — jusqu'au ${expStr})`;
-          meta.innerHTML = `<span>Profil actif : <strong>${escapeHtml(profile.id)}</strong> • Enregistrée le ${savedStr} • Stockage local sécurisé dans ce navigateur.</span>`;
+          badge.textContent = `Date limite : ${expDateStr} (${v.daysLeft} j restants)`;
+          meta.innerHTML = `<span>Profil actif : <strong>${escapeHtml(profile.id)}</strong> • Durée renseignée : <code>${secLabel}</code> s • Enregistrée le ${savedStr} • <strong>Date limite : ${expDateTimeStr}</strong>.</span>`;
         }
       }
 
@@ -1935,10 +1982,19 @@
             const p = state.profiles[selectedId];
             els.userIdentifierInput.value = p.id;
             els.apiKeyInput.value = p.apiKey;
+            if (els.apiValiditySecondsInput) {
+              els.apiValiditySecondsInput.value =
+                typeof p.validitySeconds === "number" && p.validitySeconds > 0
+                  ? p.validitySeconds
+                  : DEFAULT_KEY_VALIDITY_SECONDS;
+            }
             updateApiValidityUI(p);
           } else {
             els.userIdentifierInput.value = "";
             els.apiKeyInput.value = "";
+            if (els.apiValiditySecondsInput) {
+              els.apiValiditySecondsInput.value = DEFAULT_KEY_VALIDITY_SECONDS;
+            }
             updateApiValidityUI(null);
           }
           saveProfilesToStorage();
@@ -1946,10 +2002,11 @@
           scheduleAutoSync(true);
         });
 
-        // Enregistrer / Renouveler la clé API (6 mois)
+        // Enregistrer / Renouveler la clé API avec durée manuelle en secondes
         els.saveProfileBtn.addEventListener("click", async () => {
           const id = els.userIdentifierInput.value.trim();
           const apiKey = els.apiKeyInput.value.trim();
+          const rawSeconds = els.apiValiditySecondsInput ? parseFloat(els.apiValiditySecondsInput.value) : NaN;
 
           if (!id) {
             setStatus("warning", "Veuillez saisir un identifiant ou une adresse e-mail pour enregistrer le profil.", false);
@@ -1961,17 +2018,32 @@
             els.apiKeyInput.focus();
             return;
           }
+          if (Number.isNaN(rawSeconds) || rawSeconds <= 0) {
+            setStatus("warning", "Veuillez renseigner une durée de validité positive en secondes (ex. 94672800).", false);
+            if (els.apiValiditySecondsInput) els.apiValiditySecondsInput.focus();
+            return;
+          }
 
+          const validitySeconds = Math.round(rawSeconds);
           const now = Date.now();
+          const expiresAt = now + validitySeconds * 1000;
+
           state.profiles[id] = {
             id,
             apiKey,
+            validitySeconds,
             savedAt: now,
-            expiresAt: now + KEY_VALIDITY_DAYS * MS_PER_DAY
+            expiresAt
           };
           state.activeProfileId = id;
           saveProfilesToStorage();
           refreshProfileUI();
+
+          setStatus(
+            "success",
+            `Profil « ${id} » enregistré : validité de ${validitySeconds.toLocaleString("fr-FR")} s, date limite fixée au ${formatDateTimeFR(expiresAt)}.`,
+            false
+          );
 
           // Recharge la liste officielle des stations pour le département courant puis synchronise
           delete state.stationsByDept[els.departmentSelect.value];
